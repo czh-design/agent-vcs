@@ -127,11 +127,19 @@ class AgentVcsIntegrationTests(unittest.TestCase):
         self.assertEqual(lock_manager.get_agent_locks("agent_C"), set())
 
     def test_unauthorized_file_blocks_finish(self) -> None:
+        """回归【P3】：越界拦截输出必须包含可直接复制的 vcs_lock / CLI 补锁与 abort 指令"""
         self.assertTrue(workspace_manager.spawn("agent_A", ["weapon.py"]))
         wt_dir = self.repo_dir / ".worktrees" / "agent_A"
         (wt_dir / "hack.py").write_text("x = 1\n", encoding="utf-8")
 
-        self.assertFalse(workspace_manager.finish("agent_A", "bad commit"))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            ok = workspace_manager.finish("agent_A", "bad commit")
+        out = buf.getvalue()
+        self.assertFalse(ok)
+        self.assertIn('vcs_lock(agent_id="agent_A", resources=["hack.py"])', out)
+        self.assertIn("python lock_manager.py lock agent_A hack.py", out)
+        self.assertIn('vcs_abort(agent_id="agent_A")', out)
         self.assertTrue(workspace_manager.abort("agent_A"))
 
     def test_spawn_auto_watches_local_python_dependencies(self) -> None:
@@ -1143,6 +1151,92 @@ class McpServerTests(unittest.TestCase):
         out = mcp_server.vcs_reap()
         self.assertIn("ghost_agent", out)
         self.assertFalse((self.repo_dir / ".worktrees" / "ghost_agent").exists())
+
+    def test_mcp_heartbeat_warns_when_worktree_behind_main(self) -> None:
+        """回归【P1】：上游合并后，下游调用 vcs_heartbeat 必须收到隔间落后主分支的 [同步提醒]"""
+        import mcp_server
+
+        (self.repo_dir / "other.py").write_text("y = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "other.py"], cwd=self.repo_dir, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "add other"], cwd=self.repo_dir, check=True, capture_output=True)
+
+        mcp_server.vcs_spawn("agent_B", ["other.py"])
+        mcp_server.vcs_spawn("agent_A", ["weapon.py"])
+        (self.repo_dir / ".worktrees" / "agent_A" / "weapon.py").write_text(
+            "class Weapon:\n    def fire(self, damage: int = 99) -> str:\n        return 'ok'\n",
+            encoding="utf-8",
+        )
+        mcp_server.vcs_finish("agent_A", "feat: bump damage")
+
+        beat_out = mcp_server.vcs_heartbeat("agent_B")
+        self.assertIn("[同步提醒]", beat_out)
+        self.assertIn('git -C ".worktrees/agent_B" merge main', beat_out)
+        mcp_server.vcs_abort("agent_B")
+
+    def test_mcp_failed_tool_sets_is_error(self) -> None:
+        """回归【P2】：底层返回 False 时，MCP 工具必须抛 ToolError 并在 stdio 协议层置 isError=true"""
+        import mcp_server
+
+        with self.assertRaises(mcp_server.ToolError) as ctx:
+            mcp_server.vcs_finish("ghost_no_such_agent", "should fail")
+        self.assertIn("找不到 ghost_no_such_agent 的工作区", str(ctx.exception))
+
+        env = os.environ.copy()
+        env["AGENT_VCS_REPO"] = str(self.repo_dir)
+        env["PYTHONUTF8"] = "1"
+        proc = subprocess.Popen(
+            [sys.executable, "-X", "utf8", str(SCRIPT_DIR / "mcp_server.py")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        try:
+            assert proc.stdin is not None and proc.stdout is not None
+            proc.stdin.write(json.dumps({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "unittest", "version": "1.0"},
+                },
+            }) + "\n")
+            proc.stdin.flush()
+            proc.stdout.readline()
+
+            proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+            proc.stdin.write(json.dumps({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "vcs_finish",
+                    "arguments": {"agent_id": "ghost_no_such_agent", "message": "should fail"},
+                },
+            }) + "\n")
+            proc.stdin.flush()
+
+            resp = None
+            for _ in range(10):
+                line = proc.stdout.readline()
+                if not line:
+                    break
+                parsed = json.loads(line)
+                if parsed.get("id") == 2:
+                    resp = parsed
+                    break
+            self.assertIsNotNone(resp)
+            self.assertTrue(resp.get("result", {}).get("isError"), f"期望 isError=True，实际：{resp}")
+        finally:
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    stream.close()
+            proc.terminate()
+            proc.wait(timeout=5)
 
     def test_mcp_stdio_jsonrpc_handshake(self) -> None:
         env = os.environ.copy()

@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import random
 import shutil
@@ -315,6 +316,35 @@ def get_default_branch(repo_root: Path) -> str:
     return cur.stdout.strip() or "main"
 
 
+def get_worktree_sync_warning(agent_id: str) -> str | None:
+    """检查指定 Agent 的 worktree 隔间是否落后于主分支；落后时返回含同步命令的提醒文本"""
+    if not lock_manager.AGENT_ID_PATTERN.fullmatch(agent_id):
+        return None
+    repo_root = get_main_repo_root()
+    wt_path = get_worktree_root(repo_root) / agent_id
+    if not wt_path.is_dir() or not (wt_path / ".git").is_file():
+        return None
+
+    base_branch = get_default_branch(repo_root)
+    cnt = run_git(
+        ["rev-list", "--count", f"HEAD..{base_branch}"],
+        cwd=wt_path,
+        check=False,
+    )
+    if cnt.returncode != 0 or not cnt.stdout.strip().isdigit():
+        return None
+    behind = int(cnt.stdout.strip())
+    if behind <= 0:
+        return None
+
+    rel_wt = f".worktrees/{agent_id}"
+    return (
+        f"[同步提醒] 你的隔间（{rel_wt}）当前落后主分支 {base_branch} 共 {behind} 个提交。\n"
+        f'  ⚠ 适配上游变更或运行测试前，请先同步主分支代码：git -C "{rel_wt}" merge {base_branch}\n'
+        f"    （若已在隔间目录内，直接执行：git merge {base_branch}）"
+    )
+
+
 def get_changed_files(wt_path: Path) -> set[str]:
     """使用 status -z 解析隔间内所有改动，完整支持中文、空格与重命名文件"""
     res = run_git(["status", "--porcelain", "-z", "-uall"], cwd=wt_path)
@@ -604,12 +634,14 @@ def finish(
         print(f"[错误] 找不到 {agent_id} 的工作区：{wt_path}")
         return False
 
-    # 1. 核对租约是否有效（拒绝时保留现场）
+    # 1. 核对租约是否有效（拒绝时保留现场并给出可复制指令）
     locked = lock_manager.get_agent_locks(agent_id)
     if not locked:
         print(
             f"[拦截] {agent_id} 当前没有有效锁（可能已过期），拒绝交货！\n"
-            f"  提示：隔间现场已保留，请先重新加锁，或执行 abort {agent_id} 放弃本次改动。"
+            "  提示：隔间现场已保留，可按需选择：\n"
+            f'  → 重新加锁（MCP）：vcs_lock(agent_id="{agent_id}", resources=[...])  |  CLI：python lock_manager.py lock {agent_id} <文件...>\n'
+            f'  → 放弃改动（MCP）：vcs_abort(agent_id="{agent_id}")  |  CLI：python workspace_manager.py abort {agent_id}'
         )
         return False
 
@@ -618,18 +650,27 @@ def finish(
     if not changed:
         print(
             f"[提示] {agent_id} 的工作区没有任何改动，无需提交。\n"
-            f"  提示：若任务取消，可执行 abort {agent_id} 清理工作区并解锁。"
+            f'  提示：若任务取消，可执行 vcs_abort(agent_id="{agent_id}") 或 python workspace_manager.py abort {agent_id} 清理工作区并解锁。'
         )
         return False
 
-    # 3. 越界修改安检（拒绝时保留现场）
+    # 3. 越界修改安检（拒绝时保留现场并拼好可直接复制的补锁/放弃命令）
     unauthorized = changed - locked
     if unauthorized:
+        unauthorized_sorted = sorted(unauthorized)
+        res_json = json.dumps(unauthorized_sorted, ensure_ascii=False)
+        cli_files = " ".join(
+            json.dumps(f, ensure_ascii=False) if any(c.isspace() for c in f) else f
+            for f in unauthorized_sorted
+        )
         print(f"[拦截] 检测到越界修改！{agent_id} 修改了未上锁的文件，拒绝合并：")
-        for f in sorted(unauthorized):
+        for f in unauthorized_sorted:
             print(f"  - {f}")
         print(
-            f"  提示：隔间现场已保留。请删除越界文件、调用 lock 补锁，或执行 abort {agent_id} 放弃改动。"
+            "  提示：隔间现场已保留，可按需选择：\n"
+            f'  → 保留这些改动请补锁（MCP）：vcs_lock(agent_id="{agent_id}", resources={res_json})\n'
+            f"  → 保留这些改动请补锁（CLI）：python lock_manager.py lock {agent_id} {cli_files}\n"
+            f'  → 放弃改动请清理（MCP）：vcs_abort(agent_id="{agent_id}")  |  CLI：python workspace_manager.py abort {agent_id}'
         )
         return False
 

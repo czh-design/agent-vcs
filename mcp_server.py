@@ -14,6 +14,14 @@ try:
 except ModuleNotFoundError:
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[assignment]  # mcp 1.x
 
+try:
+    from mcp.server.mcpserver.exceptions import ToolError  # mcp 2.x
+except ModuleNotFoundError:
+    try:
+        from mcp.server.fastmcp.exceptions import ToolError  # type: ignore[assignment]  # mcp 1.x
+    except ModuleNotFoundError:
+        ToolError = RuntimeError  # type: ignore[misc, assignment]
+
 import ast_analyzer  # noqa: E402
 import history_manager  # noqa: E402
 import inbox_manager  # noqa: E402
@@ -105,21 +113,28 @@ def _capture_call(
     agent_id: str | None = None,
     auto_renew: bool = False,
     inject_inbox: bool = False,
+    check_sync: bool = False,
     **kwargs: object,
 ) -> str:
-    """无全局阻塞地拦截当前线程的 stdout/stderr，并按需执行受控续约与限长安全点注入"""
+    """无全局阻塞地拦截当前线程的 stdout/stderr，按需注入安全点与隔间同步提醒；
+    当底层操作返回 False 或抛出异常时抛出 ToolError，确保 MCP 协议层返回 isError=true。
+    """
     out_stream, err_stream = _ensure_routed_streams()
     buf = io.StringIO()
     prev_out = out_stream.swap_buffer(buf)
     prev_err = err_stream.swap_buffer(buf)
+    failed = False
     try:
         _apply_configured_repo_dir()
         result = func(*args, **kwargs)
     except Exception as e:
+        failed = True
         captured = buf.getvalue().strip()
         prefix = f"{captured}\n" if captured else ""
         body = f"{prefix}[错误] {e}"
     else:
+        if result is False:
+            failed = True
         output = buf.getvalue().strip()
         if output:
             body = output
@@ -142,17 +157,29 @@ def _capture_call(
                 f"[警告] 本次自动续约失败（{e}），你的锁可能即将过期，请立即手动调用 vcs_heartbeat 或 vcs_renew！"
             )
 
+    has_banner = False
     if agent_id and inject_inbox:
         try:
             banner = inbox_manager.format_safepoint_banner(agent_id)
             if banner:
+                has_banner = True
                 warnings.append(banner)
         except Exception as e:
             _log_stderr(f"safepoint 注入失败 (agent_id={agent_id}): {e}")
 
-    if warnings:
-        return "\n\n".join([*warnings, body])
-    return body
+    # 触发了安全点提醒或显式心跳时，检查隔间是否落后主分支并提示同步命令
+    if agent_id and (check_sync or has_banner):
+        try:
+            sync_tip = workspace_manager.get_worktree_sync_warning(agent_id)
+            if sync_tip:
+                warnings.append(sync_tip)
+        except Exception as e:
+            _log_stderr(f"worktree 同步状态检查失败 (agent_id={agent_id}): {e}")
+
+    final_text = "\n\n".join([*warnings, body]) if warnings else body
+    if failed:
+        raise ToolError(final_text)
+    return final_text
 
 
 # ==================== 1. 隔离工作区与交付工作流 ====================
@@ -271,24 +298,26 @@ def vcs_renew(agent_id: str, ttl: int = 60) -> str:
 
 @mcp.tool()
 def vcs_heartbeat(agent_id: str, ttl: int = 300) -> str:
-    """显式报活：延长指定 Agent 当前有效锁的租约（只延长不缩短），并拉取最新未读的上游变更安全点提醒。"""
-    def _beat() -> None:
+    """显式报活：延长指定 Agent 当前有效锁的租约（只延长不缩短），拉取未读上游变更并检测隔间是否落后主分支。"""
+    def _beat() -> bool:
         if not lock_manager.validate_agent_id(agent_id):
-            return
+            return False
         if ttl <= 0:
             print("[错误] 续约时间 ttl 必须大于 0。")
-            return
+            return False
         renewed = lock_manager.touch_locks(agent_id, min_ttl=ttl)
         if renewed > 0:
             print(f"[心跳] {agent_id} 已保活 {renewed} 把有效锁（至少延续至 {ttl} 秒后）")
         else:
             print(f"[心跳] {agent_id} 当前没有持有中的有效锁。")
+        return True
 
     return _capture_call(
         _beat,
         agent_id=agent_id,
         auto_renew=False,
         inject_inbox=True,
+        check_sync=True,
     )
 
 
@@ -421,7 +450,7 @@ def vcs_review_view(
     默认关闭逐条 git --stat 以节省延迟；不传 output_path 且超过内联阈值时自动降级为摘要并提示落盘。
     传入主仓库内相对路径 output_path（如 REVIEW.md）时写入文件；覆盖非本工具产物需传 force=True。
     """
-    def _run() -> str | None:
+    def _run() -> str | bool | None:
         if output_path:
             history_manager.export_view(
                 output_path=output_path,
@@ -433,7 +462,7 @@ def vcs_review_view(
             return None
 
         if task_id is not None and not history_manager.validate_task_id(task_id):
-            return None
+            return False
 
         commits = history_manager.fetch_commits(
             task_id=task_id,

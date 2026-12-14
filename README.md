@@ -125,3 +125,12 @@ python -m unittest -v
 6. **长任务必须显式保活**：`spawn` 默认租约 300 秒，`lock` 默认 60 秒。只读与信箱类工具均不续约，保活只有显式调用 `vcs_heartbeat` / `vcs_renew`（或 `lock` / `spawn` 重新加锁）。
 7. **保留 `.worktrees/` 忽略规则**：请务必在 `.gitignore` 中保留 `.worktrees/`，防止隔离工作区被主仓库误追踪。
 8. **网络盘 / 云同步目录**：工具会自动检测 UNC 路径及 OneDrive / Dropbox / 坚果云等同步目录并关闭 SQLite WAL 模式；也可通过环境变量 `AGENT_VCS_WAL=0` 手动关闭。
+
+---
+
+## Windows / PowerShell 避坑指南
+
+1. **防止中文输出乱码**：MCP 配置的 `env` 中建议加上 `"PYTHONUTF8": "1"`；在 PowerShell 手动执行 CLI 前可先运行 `chcp 65001` 并设置 `$env:PYTHONUTF8 = "1"`。
+2. **避免引号被吞与参数截断**：PowerShell 向外部程序传递含双引号、换行或 JSON 的参数时容易破坏转义，优先使用单引号包裹、Here-String（`@' ... '@`），或直接使用 `history_manager.py record --from-git` / `--message-file <path>` 绕开命令行引号。
+3. **上游变更后的隔间同步**：收到 `[安全点提醒]` 与 `[同步提醒]` 后，请先在隔间内执行 `git merge main`（或在主目录执行 `git -C ".worktrees/<agent_id>" merge main`）同步最新主分支代码，再进行接口适配与测试。
+4. **MCP 错误状态码**：当 `vcs_spawn`、`vcs_finish` 等工具因抢锁失败、越界修改或锁过期被拦截时，MCP 协议层会返回 `isError: true`，便于客户端与自动化脚本直接判定成败。
