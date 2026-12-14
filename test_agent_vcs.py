@@ -1160,6 +1160,7 @@ class McpServerTests(unittest.TestCase):
         subprocess.run(["git", "add", "other.py"], cwd=self.repo_dir, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-m", "add other"], cwd=self.repo_dir, check=True, capture_output=True)
 
+        mcp_server.vcs_watch("agent_B", ["weapon.py"])
         mcp_server.vcs_spawn("agent_B", ["other.py"])
         mcp_server.vcs_spawn("agent_A", ["weapon.py"])
         (self.repo_dir / ".worktrees" / "agent_A" / "weapon.py").write_text(
@@ -1168,9 +1169,17 @@ class McpServerTests(unittest.TestCase):
         )
         mcp_server.vcs_finish("agent_A", "feat: bump damage")
 
+        # 回归【18-2】【19-1】：未 ack 时调用非心跳工具只出 [安全点提醒]，不得重复出 [同步提醒]
+        lock_out = mcp_server.vcs_lock("agent_B", ["other.py"])
+        self.assertIn("[安全点提醒]", lock_out)
+        self.assertNotIn("[同步提醒]", lock_out)
+
+        # 显式心跳同时给出 [安全点提醒] + [同步提醒]（含脏隔间 stash 提示）
         beat_out = mcp_server.vcs_heartbeat("agent_B")
+        self.assertIn("[安全点提醒]", beat_out)
         self.assertIn("[同步提醒]", beat_out)
         self.assertIn('git -C ".worktrees/agent_B" merge main', beat_out)
+        self.assertIn("git stash", beat_out)
         mcp_server.vcs_abort("agent_B")
 
     def test_mcp_failed_tool_sets_is_error(self) -> None:

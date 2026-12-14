@@ -20,6 +20,7 @@ except ModuleNotFoundError:
     try:
         from mcp.server.fastmcp.exceptions import ToolError  # type: ignore[assignment]  # mcp 1.x
     except ModuleNotFoundError:
+        # 兜底分支：仅在极老版本 SDK 缺失 ToolError 时生效，是否置 isError 未实测
         ToolError = RuntimeError  # type: ignore[misc, assignment]
 
 import ast_analyzer  # noqa: E402
@@ -157,18 +158,16 @@ def _capture_call(
                 f"[警告] 本次自动续约失败（{e}），你的锁可能即将过期，请立即手动调用 vcs_heartbeat 或 vcs_renew！"
             )
 
-    has_banner = False
     if agent_id and inject_inbox:
         try:
             banner = inbox_manager.format_safepoint_banner(agent_id)
             if banner:
-                has_banner = True
                 warnings.append(banner)
         except Exception as e:
             _log_stderr(f"safepoint 注入失败 (agent_id={agent_id}): {e}")
 
     # 触发了安全点提醒或显式心跳时，检查隔间是否落后主分支并提示同步命令
-    if agent_id and (check_sync or has_banner):
+    if agent_id and check_sync:
         try:
             sync_tip = workspace_manager.get_worktree_sync_warning(agent_id)
             if sync_tip:

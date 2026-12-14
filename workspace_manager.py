@@ -341,7 +341,8 @@ def get_worktree_sync_warning(agent_id: str) -> str | None:
     return (
         f"[同步提醒] 你的隔间（{rel_wt}）当前落后主分支 {base_branch} 共 {behind} 个提交。\n"
         f'  ⚠ 适配上游变更或运行测试前，请先同步主分支代码：git -C "{rel_wt}" merge {base_branch}\n'
-        f"    （若已在隔间目录内，直接执行：git merge {base_branch}）"
+        f"    （若已在隔间目录内，直接执行：git merge {base_branch}；"
+        "若隔间有未提交改动，请先 git stash 或 git commit 再合并）"
     )
 
 
