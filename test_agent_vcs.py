@@ -1153,7 +1153,7 @@ class McpServerTests(unittest.TestCase):
         self.assertFalse((self.repo_dir / ".worktrees" / "ghost_agent").exists())
 
     def test_mcp_heartbeat_warns_when_worktree_behind_main(self) -> None:
-        """回归【P1】：上游合并后，下游调用 vcs_heartbeat 必须收到隔间落后主分支的 [同步提醒]"""
+        """回归【P1】【18-1】【18-2】【19-1】：上游合并后仅显式心跳出 [同步提醒]（含 stash 提示），非心跳工具不重复提醒"""
         import mcp_server
 
         (self.repo_dir / "other.py").write_text("y = 1\n", encoding="utf-8")

@@ -166,7 +166,7 @@ def _capture_call(
         except Exception as e:
             _log_stderr(f"safepoint 注入失败 (agent_id={agent_id}): {e}")
 
-    # 触发了安全点提醒或显式心跳时，检查隔间是否落后主分支并提示同步命令
+    # 仅显式心跳时检查隔间是否落后主分支并提示同步命令
     if agent_id and check_sync:
         try:
             sync_tip = workspace_manager.get_worktree_sync_warning(agent_id)
