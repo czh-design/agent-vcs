@@ -1312,5 +1312,176 @@ class McpServerTests(unittest.TestCase):
             proc.wait(timeout=5)
 
 
+
+class V11FeatureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._orig_cwd = Path.cwd()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo_dir = Path(self._tmp.name)
+        _init_temp_repo(self.repo_dir)
+        os.chdir(self.repo_dir)
+
+    def tearDown(self) -> None:
+        os.chdir(self._orig_cwd)
+        self._tmp.cleanup()
+
+    def test_spawn_task_id_inheritance_override_and_cleanup(self) -> None:
+        # 1. 非法 task_id 提前拦截，不占锁也不建 worktree
+        self.assertFalse(
+            workspace_manager.spawn("agent_bad", ["weapon.py"], task_id="bad/task")
+        )
+        self.assertEqual(lock_manager.get_agent_locks("agent_bad"), set())
+        self.assertFalse((self.repo_dir / ".worktrees" / "agent_bad").exists())
+
+        # 2. spawn 绑定 task_id，finish 不传参自动继承，完工后自动清理绑定
+        self.assertTrue(
+            workspace_manager.spawn("agent_a", ["weapon.py"], task_id="TASK-INHERIT", auto_watch=False)
+        )
+        self.assertEqual(history_manager.get_agent_task("agent_a"), "TASK-INHERIT")
+        wt_a = self.repo_dir / ".worktrees" / "agent_a"
+        (wt_a / "weapon.py").write_text("class Weapon:\n    pass\n", encoding="utf-8")
+        self.assertTrue(workspace_manager.finish("agent_a", "feat: inherit task id"))
+        self.assertIsNone(history_manager.get_agent_task("agent_a"))
+        rows = history_manager.fetch_commits(task_id="TASK-INHERIT")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["agent_id"], "agent_a")
+
+        # 3. finish 显式传 task_id 覆盖开工绑定
+        self.assertTrue(
+            workspace_manager.spawn("agent_b", ["weapon.py"], task_id="TASK-OLD", auto_watch=False)
+        )
+        wt_b = self.repo_dir / ".worktrees" / "agent_b"
+        (wt_b / "weapon.py").write_text("class Weapon:\n    power = 99\n", encoding="utf-8")
+        self.assertTrue(workspace_manager.finish("agent_b", "feat: override task", task_id="TASK-NEW"))
+        self.assertIsNone(history_manager.get_agent_task("agent_b"))
+        self.assertEqual(len(history_manager.fetch_commits(task_id="TASK-NEW")), 1)
+        self.assertEqual(len(history_manager.fetch_commits(task_id="TASK-OLD")), 0)
+
+        # 4. abort 时自动清理任务绑定
+        self.assertTrue(
+            workspace_manager.spawn("agent_c", ["weapon.py"], task_id="TASK-ABORT", auto_watch=False)
+        )
+        self.assertEqual(history_manager.get_agent_task("agent_c"), "TASK-ABORT")
+        self.assertTrue(workspace_manager.abort("agent_c"))
+        self.assertIsNone(history_manager.get_agent_task("agent_c"))
+
+    def test_review_html_dual_view_xss_and_path_safety(self) -> None:
+        import review_html
+
+        self.assertTrue(
+            workspace_manager.spawn("agent_x", ["weapon.py"], task_id="TASK-HTML", auto_watch=False)
+        )
+        wt_x = self.repo_dir / ".worktrees" / "agent_x"
+        (wt_x / "weapon.py").write_text(
+            "class Weapon:\n    def fire(self):\n        return '</script>boom'\n",
+            encoding="utf-8",
+        )
+        self.assertTrue(workspace_manager.finish("agent_x", "fix: guard </script> tag"))
+
+        out = review_html.export_html_view("REVIEW.html")
+        self.assertEqual(out.resolve(), (self.repo_dir / "REVIEW.html").resolve())
+        content = out.read_text(encoding="utf-8")
+        self.assertIn(review_html.HTML_MARKER, content)
+        self.assertIn("main_timeline", content)
+        self.assertIn("TASK-HTML", content)
+        # 确认 </script> 已被转义，不会提前闭合 JSON script 标签
+        payload_start = content.index('<script id="review-data" type="application/json">')
+        payload_end = content.index("</script>", payload_start)
+        payload_raw = content[
+            payload_start + len('<script id="review-data" type="application/json">') : payload_end
+        ]
+        parsed = json.loads(payload_raw)
+        self.assertEqual(len(parsed["commits"]), 1)
+        self.assertIn("weapon.py", parsed["commits"][0]["patch"])
+        self.assertGreaterEqual(len(parsed["main_timeline"]), 2)
+
+        # 允许覆盖自身生成的 REVIEW.html
+        review_html.export_html_view("REVIEW.html")
+
+        # 拒绝覆盖非本工具生成文件，force=True 时放行
+        manual = self.repo_dir / "manual.html"
+        manual.write_text("<html><body>handwritten</body></html>", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            review_html.export_html_view("manual.html")
+        review_html.export_html_view("manual.html", force=True)
+
+        # 拒绝仓库外路径与受保护内部目录
+        with self.assertRaises(ValueError):
+            review_html.export_html_view("../escape.html")
+        with self.assertRaises(ValueError):
+            review_html.export_html_view(".git/evil.html")
+        with self.assertRaises(ValueError):
+            review_html.export_html_view(".worktrees/evil.html")
+
+    def test_cli_and_mcp_html_review_view(self) -> None:
+        self.assertTrue(
+            workspace_manager.spawn("agent_cli", ["weapon.py"], task_id="TASK-CLI", auto_watch=False)
+        )
+        wt = self.repo_dir / ".worktrees" / "agent_cli"
+        (wt / "weapon.py").write_text("class Weapon:\n    cli = True\n", encoding="utf-8")
+        self.assertTrue(workspace_manager.finish("agent_cli", "feat: cli html export"))
+
+        res = subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "history_manager.py"), "view", "--format", "html", "-o", "cli_review.html"],
+            cwd=self.repo_dir,
+            encoding="utf-8",
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
+        self.assertTrue((self.repo_dir / "cli_review.html").exists())
+
+        if HAS_MCP:
+            import mcp_server
+
+            ok_msg = mcp_server.vcs_review_view(format="html", output_path="mcp_review.html")
+            self.assertIn("mcp_review.html", ok_msg)
+            self.assertTrue((self.repo_dir / "mcp_review.html").exists())
+
+            with self.assertRaises(Exception):
+                mcp_server.vcs_review_view(format="pdf")
+
+
+    def test_review_html_non_ff_merge_commit_has_diff(self) -> None:
+        """回归【21-2】：多 Agent 并发导致的非快进 merge commit 在 HTML 视图中必须正常输出 Diff"""
+        import review_html
+
+        (self.repo_dir / "other.py").write_text("x = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "other.py"], cwd=self.repo_dir, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "chore: add other"], cwd=self.repo_dir, check=True, capture_output=True)
+
+        # 两个 Agent 同时基于同一基线开工，先后 finish 触发第 2 次非快进 merge commit
+        self.assertTrue(workspace_manager.spawn("agent_m1", ["weapon.py"], task_id="TASK-MERGE", auto_watch=False))
+        self.assertTrue(workspace_manager.spawn("agent_m2", ["other.py"], task_id="TASK-MERGE", auto_watch=False))
+
+        (self.repo_dir / ".worktrees" / "agent_m1" / "weapon.py").write_text("class Weapon:\n    v = 1\n", encoding="utf-8")
+        self.assertTrue(workspace_manager.finish("agent_m1", "feat: update weapon"))
+
+        (self.repo_dir / ".worktrees" / "agent_m2" / "other.py").write_text("x = 2\n", encoding="utf-8")
+        self.assertTrue(workspace_manager.finish("agent_m2", "feat: update other (non-ff merge)"))
+
+        rows = history_manager.fetch_commits(task_id="TASK-MERGE")
+        self.assertEqual(len(rows), 2)
+        merge_sha = rows[1]["commit_sha"]
+        parents = subprocess.run(
+            ["git", "rev-list", "--parents", "-n", "1", merge_sha],
+            cwd=self.repo_dir,
+            encoding="utf-8",
+            capture_output=True,
+            check=True,
+        ).stdout.strip().split()
+        self.assertGreaterEqual(len(parents), 3, "预期第二条提交为非快进 merge commit")
+
+        html_text = review_html.render_html_view(task_id="TASK-MERGE")
+        start = html_text.index('<script id="review-data" type="application/json">')
+        end = html_text.index("</script>", start)
+        payload = json.loads(
+            html_text[start + len('<script id="review-data" type="application/json">') : end]
+        )
+        merge_commit = next(c for c in payload["commits"] if c["sha"] == merge_sha)
+        self.assertIn("other.py", merge_commit["patch"])
+        self.assertIn("+x = 2", merge_commit["patch"])
+
+
 if __name__ == "__main__":
     unittest.main()

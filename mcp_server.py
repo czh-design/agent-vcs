@@ -190,8 +190,10 @@ def vcs_spawn(
     resources: list[str],
     ttl: int = 300,
     auto_watch: bool = True,
+    task_id: str | None = None,
 ) -> str:
     """为指定 Agent 原子抢占文件锁并创建独立的 Git worktree 隔间（.worktrees/<agent_id>）。
+    可选传入 task_id（如 TASK-01）绑定默认任务，后续 vcs_finish 未显式传参时将自动继承。
     默认自动扫描所锁 .py 文件的本地导入依赖并加入关注列表，并只读巡检过期空隔间（不自动删除）。
     """
     return _capture_call(
@@ -200,6 +202,7 @@ def vcs_spawn(
         resources,
         ttl=ttl,
         auto_watch=auto_watch,
+        task_id=task_id,
         agent_id=agent_id,
         auto_renew=False,
         inject_inbox=True,
@@ -444,12 +447,31 @@ def vcs_review_view(
     output_path: str | None = None,
     include_diff_stats: bool = False,
     force: bool = False,
+    format: str = "md",
 ) -> str:
-    """生成面向人类的任务聚合 Markdown 审查视图（含 Mermaid 任务关系图与 <details> 折叠卡片）。
-    默认关闭逐条 git --stat 以节省延迟；不传 output_path 且超过内联阈值时自动降级为摘要并提示落盘。
-    传入主仓库内相对路径 output_path（如 REVIEW.md）时写入文件；覆盖非本工具产物需传 force=True。
+    """生成面向人类的任务聚合审查视图，支持 Markdown（md）与离线交互式双视图网页（html）。
+    format="md" 时默认关闭逐条 git --stat，超阈值自动降级摘要；
+    format="html" 时自动落盘到 output_path（省略则默认 REVIEW.html，含物理时间线/逻辑泳道与真实 Diff），不回传原始 HTML 占用上下文；该模式下会恒包含已淘汰方案与真实 Diff（供页内开关实时切换），忽略 include_discarded 与 include_diff_stats 参数。
+    覆盖非本工具产物需传 force=True。
     """
     def _run() -> str | bool | None:
+        fmt = (format or "md").strip().lower()
+        if fmt == "html":
+            import review_html
+
+            target_out = (output_path or "").strip() or "REVIEW.html"
+            review_html.export_html_view(
+                output_path=target_out,
+                task_id=task_id,
+                include_discarded=True,
+                include_diff=True,
+                force=force,
+            )
+            return None
+        if fmt not in ("md", "markdown"):
+            print(f"[错误] 不支持的审查视图格式：{format}（仅支持 md 或 html）")
+            return False
+
         if output_path:
             history_manager.export_view(
                 output_path=output_path,

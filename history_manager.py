@@ -1,3 +1,4 @@
+from contextlib import closing
 import argparse
 import html
 import json
@@ -11,7 +12,7 @@ from typing import Any
 
 import lock_manager
 
-HISTORY_SCHEMA_VERSION = 1
+HISTORY_SCHEMA_VERSION = 2
 VIEW_MARKER = "<!-- agent-vcs:review-view -->"
 BACKTICK_HTML_ENTITY = "&" + "#96;"
 TASK_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
@@ -86,6 +87,13 @@ def ensure_history_schema(conn: sqlite3.Connection) -> None:
             CREATE INDEX IF NOT EXISTS idx_task_commits_task_created
             ON task_commits (task_id, created_at)
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS agent_tasks (
+                agent_id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            )
+        """)
         conn.execute(
             "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('history_schema_version', ?)",
             (str(HISTORY_SCHEMA_VERSION),),
@@ -101,6 +109,63 @@ def get_conn() -> sqlite3.Connection:
     conn = lock_manager.get_conn()
     ensure_history_schema(conn)
     return conn
+
+
+def bind_agent_task(agent_id: str, task_id: str) -> bool:
+    """为指定 Agent 绑定默认任务 ID（供 finish 时自动继承）"""
+    if not lock_manager.validate_agent_id(agent_id):
+        return False
+    cleaned = task_id.strip() if task_id else ""
+    if not validate_task_id(cleaned):
+        return False
+    now = time.time()
+    with closing(get_conn()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(
+                """
+                INSERT INTO agent_tasks (agent_id, task_id, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(agent_id) DO UPDATE SET
+                    task_id = excluded.task_id,
+                    updated_at = excluded.updated_at
+                """,
+                (agent_id, cleaned, now),
+            )
+            conn.execute("COMMIT")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+    return True
+
+
+def get_agent_task(agent_id: str) -> str | None:
+    """查询指定 Agent 当前绑定的默认任务 ID"""
+    if not lock_manager.validate_agent_id(agent_id):
+        return None
+    with closing(get_conn()) as conn:
+        row = conn.execute(
+            "SELECT task_id FROM agent_tasks WHERE agent_id = ?",
+            (agent_id,),
+        ).fetchone()
+    return str(row[0]) if row else None
+
+
+def clear_agent_task(agent_id: str) -> int:
+    """清理指定 Agent 的任务绑定记录"""
+    if not lock_manager.validate_agent_id(agent_id):
+        return 0
+    with closing(get_conn()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            cur = conn.execute("DELETE FROM agent_tasks WHERE agent_id = ?", (agent_id,))
+            conn.execute("COMMIT")
+            return cur.rowcount
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
 
 
 def _clean_optional_ref(value: str | None) -> str | None:
@@ -746,7 +811,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_view.add_argument("--task", dest="task_id", help="仅导出指定 Task ID")
     p_view.add_argument("--all", action="store_true", dest="include_discarded", help="包含已淘汰的备选方案")
     p_view.add_argument("--no-stat", action="store_true", help="跳过 git show --stat 差异统计")
-    p_view.add_argument("-o", "--output", dest="output_path", help="输出 Markdown 文件路径（限主仓库内）")
+    p_view.add_argument("--format", choices=("md", "html"), default="md", help="输出格式：md（默认 Markdown）或 html（离线交互式双视图；html 模式恒包含已淘汰方案供页内开关实时切换，忽略 --all）")
+    p_view.add_argument("-o", "--output", dest="output_path", help="输出文件路径（限主仓库内；html 格式省略时默认 REVIEW.html）")
     p_view.add_argument("--force", action="store_true", help="允许覆盖非本工具生成的已有文件")
 
     p_record = sub.add_parser("record", help="手动登记或补录一条提交")
@@ -776,16 +842,28 @@ def main() -> int:
         if args.cmd == "log":
             ok = list_tasks(task_id=args.task_id, include_discarded=args.include_discarded)
         elif args.cmd == "view":
-            md = export_view(
-                output_path=args.output_path,
-                task_id=args.task_id,
-                include_discarded=args.include_discarded,
-                include_diff_stats=not args.no_stat,
-                force=args.force,
-            )
-            if not args.output_path:
-                # 仅在交互式终端预览时解码 HTML 实体；管道或重定向写文件时保持完整防注入转义
-                print(html.unescape(md) if sys.stdout.isatty() else md)
+            if args.format == "html":
+                import review_html
+
+                target_out = args.output_path or "REVIEW.html"
+                review_html.export_html_view(
+                    output_path=target_out,
+                    task_id=args.task_id,
+                    include_discarded=True,
+                    include_diff=not args.no_stat,
+                    force=args.force,
+                )
+            else:
+                md = export_view(
+                    output_path=args.output_path,
+                    task_id=args.task_id,
+                    include_discarded=args.include_discarded,
+                    include_diff_stats=not args.no_stat,
+                    force=args.force,
+                )
+                if not args.output_path:
+                    # 仅在交互式终端预览时解码 HTML 实体；管道或重定向写文件时保持完整防注入转义
+                    print(html.unescape(md) if sys.stdout.isatty() else md)
             ok = True
         elif args.cmd == "record":
             sources = sum(

@@ -540,9 +540,14 @@ def spawn(
     resources: list[str],
     ttl: int = 300,
     auto_watch: bool = True,
+    task_id: str | None = None,
 ) -> bool:
-    """校验 ID -> 清理残留元数据并只读巡检过期空隔间 -> 原子抢锁 -> 开隔间 -> 自动追踪依赖"""
+    """校验 ID 与任务参数 -> 清理残留元数据并只读巡检过期空隔间 -> 原子抢锁 -> 开隔间 -> 绑定任务并追踪依赖"""
     if not lock_manager.validate_agent_id(agent_id):
+        return False
+
+    clean_task_id = task_id.strip() if task_id and task_id.strip() else None
+    if clean_task_id is not None and not _validate_history_metadata(clean_task_id, None, None):
         return False
 
     repo_root = get_main_repo_root()
@@ -603,6 +608,17 @@ def spawn(
         abort(agent_id)
         return False
 
+    try:
+        import history_manager
+
+        if clean_task_id is not None:
+            if history_manager.bind_agent_task(agent_id, clean_task_id):
+                print(f"[任务绑定] 已为 {agent_id} 绑定默认任务：{clean_task_id}（finish 时自动继承）")
+        else:
+            history_manager.clear_agent_task(agent_id)
+    except Exception as e:
+        print(f"[警告] 任务绑定处理失败（不影响已创建的工作区）：{e}")
+
     if auto_watch:
         try:
             deps = _auto_watch_dependencies(agent_id, wt_path)
@@ -624,6 +640,18 @@ def finish(
     """安检验收 -> 隔间内提交 -> 获取合并互斥位 -> 切回主分支并合并 -> AST 通知 & 史官归档 -> 拆隔间并解锁"""
     if not lock_manager.validate_agent_id(agent_id):
         return False
+
+    if not (task_id and task_id.strip()):
+        try:
+            import history_manager
+
+            bound_task = history_manager.get_agent_task(agent_id)
+            if bound_task:
+                task_id = bound_task
+                print(f"[任务继承] {agent_id} 未指定 task_id，自动继承开工绑定任务：{task_id}")
+        except Exception as e:
+            print(f"[警告] 读取任务绑定失败（回退默认归组）：{e}")
+
     if not _validate_history_metadata(task_id, alternative_to, fixes):
         return False
 
@@ -851,6 +879,12 @@ def abort(agent_id: str, allow_foreign: bool = False) -> bool:
                 print(f"[清理] 已移除 {agent_id} 的 {removed} 条文件关注记录")
         except Exception as e:
             print(f"[警告] 清理关注记录失败：{e}")
+        try:
+            import history_manager
+
+            history_manager.clear_agent_task(agent_id)
+        except Exception as e:
+            print(f"[警告] 清理任务绑定失败：{e}")
         lock_manager.unlock(agent_id)
 
     return ok
@@ -872,6 +906,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_spawn.add_argument("agent_id", help="Agent 标识")
     p_spawn.add_argument("resources", nargs="+", help="要锁定的文件路径列表")
     p_spawn.add_argument("--ttl", type=int, default=300, help="租约秒数（默认 300）")
+    p_spawn.add_argument("--task", dest="task_id", help="开工绑定默认任务 ID（finish 未传时自动继承）")
     p_spawn.add_argument(
         "--no-auto-watch",
         action="store_true",
@@ -914,6 +949,7 @@ def main() -> int:
                 args.resources,
                 ttl=args.ttl,
                 auto_watch=not args.no_auto_watch,
+                task_id=args.task_id,
             )
         elif cmd == "finish":
             msg = " ".join(args.message) if args.message else f"feat({args.agent_id}): task done"

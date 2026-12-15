@@ -134,3 +134,11 @@ python -m unittest -v
 2. **避免引号被吞与参数截断**：PowerShell 向外部程序传递含双引号、换行或 JSON 的参数时容易破坏转义，优先使用单引号包裹、Here-String（`@' ... '@`），或直接使用 `history_manager.py record --from-git` / `--message-file <path>` 绕开命令行引号。
 3. **上游变更后的隔间同步**：收到 `[安全点提醒]` 与 `[同步提醒]` 后，请先在隔间内执行 `git merge main`（或在主目录执行 `git -C ".worktrees/<agent_id>" merge main`）同步最新主分支代码，再进行接口适配与测试。
 4. **MCP 错误状态码**：当 `vcs_spawn`、`vcs_finish` 等工具因抢锁失败、越界修改或锁过期被拦截时，MCP 协议层会返回 `isError: true`，便于客户端与自动化脚本直接判定成败。
+
+## V1.1 新特性：离线交互式 HTML 审查视图与任务自动继承
+
+* **开工绑定任务，交货自动继承**：`spawn` 支持 `--task <TASK_ID>`（MCP：`vcs_spawn(..., task_id="TASK-01")`），后续 `finish` 未显式传参时自动继承绑定任务，完工或 `abort` 时自动清理绑定。
+* **离线单文件 HTML 双视图审查台（`REVIEW.html`）**：零后端、零外链，支持 **Git 主分支物理时间线** 与 **逻辑任务演化泳道图** 双视图对照、Agent 胶囊筛选（保留完整上下游）、`fixes` / `alt` 关系跳转以及带左右双列行号的按文件折叠 Diff。
+  * CLI 导出：`python history_manager.py view --format html -o REVIEW.html`（或直接运行 `python review_html.py -o REVIEW.html`）
+  * MCP 导出：`vcs_review_view(format="html", output_path="REVIEW.html")`
+  * 注：`html` 模式恒包含已淘汰方案与真实 Diff 供页内开关实时切换，忽略 `include_discarded` / `--all` 与 `include_diff_stats`。
