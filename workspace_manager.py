@@ -121,7 +121,7 @@ def _notify_merged_changes(
     base_branch: str,
     message: str,
 ) -> list[str]:
-    """合并完成后，对 .py 文件做 AST 接口比对并向关注者投递变更通知，返回本次变更的原始文件路径列表"""
+    """合并完成后，对支持语言（.py / C·C++ / Verilog）做接口签名比对并向关注者投递变更通知，其余后缀退化为文件级通知，返回本次变更的原始文件路径列表"""
     res = run_git(
         ["diff", "--name-status", "-z", before_sha, "HEAD"],
         cwd=repo_root,
@@ -142,7 +142,7 @@ def _notify_merged_changes(
 
     for status, old_path, new_path in parsed:
         target_path = new_path
-        if target_path.lower().endswith(".py"):
+        if ast_analyzer.is_analyzable_file(target_path):
             try:
                 if status.startswith("A"):
                     old_src = ""

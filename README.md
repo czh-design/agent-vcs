@@ -142,3 +142,16 @@ python -m unittest -v
   * CLI 导出：`python history_manager.py view --format html -o REVIEW.html`（或直接运行 `python review_html.py -o REVIEW.html`）
   * MCP 导出：`vcs_review_view(format="html", output_path="REVIEW.html")`
   * 注：`html` 模式恒包含已淘汰方案与真实 Diff 供页内开关实时切换，忽略 `include_discarded` / `--all` 与 `include_diff_stats`。
+
+## 多语言接口变更感知支持矩阵
+
+`finish` 合并后向文件关注者投递变更提醒时，按文件后缀自动选择分析粒度：
+
+| 语言 / 后缀 | 接口签名级比对 | 内部实现/注释改动跳过通知 | 本地自动依赖扫描 (`spawn`) |
+| :-- | :-- | :-- | :-- |
+| **Python** (`.py`) | ✅ 标准库 AST（函数/异步函数/类/方法/装饰器与类型标注） | ✅ | ✅ 自动解析 `import` / `from-import` |
+| **C / C++** (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hh`, `.hpp`, `.hxx`) | ✅ 轻量作用域扫描（类/结构体/枚举、函数、构造与析构、运算符重载与默认参数） | ✅ | ⏳ 规划中（手动 `watch` 即可） |
+| **Verilog / SystemVerilog** (`.v`, `.sv`, `.vh`) | ✅ 块与端口签名扫描（`module` 端口/参数、`function`、`task`） | ✅ | ⏳ 规划中（手动 `watch` 即可） |
+| **其他后缀** | 退化为文件级变更通知 | — | 手动 `watch` |
+
+* 注：C/C++ 与 Verilog 分析器为内存零依赖扫描（不修改源码文件），不执行完整预处理器宏展开；复杂宏生成接口变更建议配合人工或头文件审查。

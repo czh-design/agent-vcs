@@ -1483,5 +1483,168 @@ class V11FeatureTests(unittest.TestCase):
         self.assertIn("+x = 2", merge_commit["patch"])
 
 
+    def test_multilang_cpp_and_verilog_interface_diff_and_notifications(self) -> None:
+        """验证 C/C++ 与 Verilog 接口签名提取、注释不污染行号及内部改动跳过通知"""
+        import ast_analyzer
+
+        cpp_old = (
+            "// 头部注释含 { 符号\n"
+            "class Blaster {\n"
+            "public:\n"
+            "    int Fire(int power) const { return power; }\n"
+            "};\n"
+        )
+        # 仅修改注释与函数体内部实现，对外接口不变
+        cpp_same_iface = (
+            "// 修改后的注释 /* 花括号 } */\n"
+            "class Blaster {\n"
+            "public:\n"
+            "    int Fire(int power) const { int bonus = 1; return power + bonus; }\n"
+            "};\n"
+        )
+        diff_same = ast_analyzer.diff_sources(cpp_old, cpp_same_iface, file_path="blaster.cpp")
+        self.assertFalse(diff_same["has_changes"])
+
+        # 修改函数签名（新增参数）
+        cpp_new_iface = (
+            "class Blaster {\n"
+            "public:\n"
+            "    int Fire(int power, bool crit) const { return power; }\n"
+            "};\n"
+        )
+        diff_mod = ast_analyzer.diff_sources(cpp_old, cpp_new_iface, file_path="blaster.cpp")
+        self.assertTrue(diff_mod["has_changes"])
+        self.assertEqual(len(diff_mod["modified"]), 1)
+
+        # Verilog 端口不变仅改内部赋值 -> 无接口变动；改端口 -> 有接口变动
+        v_old = "module alu_top(input wire [7:0] a, output wire [7:0] y);\nassign y = a;\nendmodule\n"
+        v_same = "module alu_top(input wire [7:0] a, output wire [7:0] y);\n// 内部逻辑微调\nwire [7:0] tmp = a;\nassign y = tmp;\nendmodule\n"
+        self.assertFalse(ast_analyzer.diff_sources(v_old, v_same, file_path="alu_top.v")["has_changes"])
+
+        v_changed = "module alu_top(input wire [7:0] a, input wire en, output wire [7:0] y);\nassign y = en ? a : 8'd0;\nendmodule\n"
+        self.assertTrue(ast_analyzer.diff_sources(v_old, v_changed, file_path="alu_top.v")["has_changes"])
+
+        # 端到端验证 _notify_merged_changes 对 .cpp 内部改动跳过通知、签名改动投递通知
+        (self.repo_dir / "blaster.cpp").write_text(cpp_old, encoding="utf-8")
+        subprocess.run(["git", "add", "blaster.cpp"], cwd=self.repo_dir, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "chore: add blaster.cpp"], cwd=self.repo_dir, check=True, capture_output=True)
+
+        self.assertTrue(inbox_manager.watch("observer", ["blaster.cpp"]))
+        self.assertTrue(workspace_manager.spawn("worker_c", ["blaster.cpp"], task_id="TASK-CPP", auto_watch=False))
+        (self.repo_dir / ".worktrees" / "worker_c" / "blaster.cpp").write_text(cpp_same_iface, encoding="utf-8")
+        self.assertTrue(workspace_manager.finish("worker_c", "refactor: internal only"))
+
+        buf_empty = io.StringIO()
+        with contextlib.redirect_stdout(buf_empty):
+            inbox_manager.check_inbox("observer")
+        self.assertNotIn("blaster.cpp", buf_empty.getvalue())
+        self.assertNotIn("Fire", buf_empty.getvalue())
+
+        self.assertTrue(workspace_manager.spawn("worker_c2", ["blaster.cpp"], task_id="TASK-CPP", auto_watch=False))
+        (self.repo_dir / ".worktrees" / "worker_c2" / "blaster.cpp").write_text(cpp_new_iface, encoding="utf-8")
+        self.assertTrue(workspace_manager.finish("worker_c2", "feat: add crit param"))
+
+        buf_notified = io.StringIO()
+        with contextlib.redirect_stdout(buf_notified):
+            inbox_manager.check_inbox("observer")
+        out_notified = buf_notified.getvalue()
+        self.assertIn("blaster.cpp", out_notified)
+        self.assertIn("Fire", out_notified)
+
+
+    def test_multilang_cpp_ctors_operators_defaults_and_verilog_functions(self) -> None:
+        """回归【22-1】【22-2】【22-3】【22-4】：C++ 构造/运算符/字符串默认参数/类型行号，以及 Verilog function 与进制字面量"""
+        import ast_analyzer
+
+        # 22-1: C++ 构造函数（含单行类与成员初始化列表）与运算符重载
+        ctor_old = "class Token { public: Token(int x); Token& operator=(const Token& rhs); bool operator==(const Token& o) const; };\n"
+        ctor_new_param = "class Token { public: Token(int x, int y); Token& operator=(const Token& rhs); bool operator==(const Token& o) const; };\n"
+        ctor_new_op = "class Token { public: Token(int x); Token& operator=(Token&& rhs) noexcept; bool operator==(const Token& o) const; };\n"
+        diff_ctor = ast_analyzer.diff_sources(ctor_old, ctor_new_param, file_path="token.hpp")
+        self.assertTrue(diff_ctor["has_changes"], "构造函数改参必须被检出")
+        self.assertIn("Token::Token", {m["symbol"] for m in diff_ctor["modified"]})
+
+        diff_op = ast_analyzer.diff_sources(ctor_old, ctor_new_op, file_path="token.hpp")
+        self.assertTrue(diff_op["has_changes"], "operator= 签名变更必须被检出")
+        self.assertIn("Token::operator=", {m["symbol"] for m in diff_op["modified"]})
+
+        # 构造函数成员初始化列表改动不影响对外签名
+        init_old = "class Box { public: Box(int x) : m_x(x), m_y{0} { m_x++; } };\n"
+        init_same = "class Box { public: Box(int x) : m_x(x + 1), m_y{2} { m_x += 2; } };\n"
+        self.assertFalse(ast_analyzer.diff_sources(init_old, init_same, file_path="box.hpp")["has_changes"])
+
+        # 22-3: 字符串默认参数改动必须被检出
+        self.assertTrue(
+            ast_analyzer.diff_sources(
+                'void WithDefault(const char* s = "abc");\n',
+                'void WithDefault(const char* s = "xyz");\n',
+                file_path="cfg.hpp",
+            )["has_changes"]
+        )
+
+        # 22-4: 前置注释与空行不得带偏 class start_line
+        syms_line = ast_analyzer.extract_cpp_symbols("// comment\n\nclass A {\n    int f();\n};\n")
+        type_a = next(s for s in syms_line if s["kind"] == "type" and s["name"] == "A")
+        self.assertEqual(type_a["start_line"], 3)
+        self.assertEqual(type_a["end_line"], 5)
+
+        # 22-2: Verilog function（含 automatic / 位宽 / 返回类型 / 单行 / 进制字面量后继续解析）
+        v_fn_old = (
+            "module m(input [7:0] a, output [7:0] y);\n"
+            "  assign y = en ? a : 8'd0;\n"
+            "  function automatic [7:0] add_one; input [7:0] x; begin add_one = x + 1; end endfunction\n"
+            "  function automatic integer f2; input integer k; begin f2 = k; end endfunction\n"
+            "  function void f3(); endfunction\n"
+            "  function [7:0] add_two(input [7:0] x); add_two = x + 2; endfunction\n"
+            "endmodule\n"
+        )
+        v_syms = {s["name"]: s for s in ast_analyzer.extract_verilog_symbols(v_fn_old)}
+        self.assertIn("m", v_syms)
+        self.assertIn("add_one", v_syms)
+        self.assertIn("f2", v_syms)
+        self.assertIn("f3", v_syms)
+        self.assertIn("add_two", v_syms)
+        self.assertNotIn("automatic", v_syms)
+        self.assertNotIn("integer", v_syms)
+        self.assertNotIn("void", v_syms)
+
+        v_fn_changed = v_fn_old.replace("function automatic [7:0] add_one;", "function automatic [15:0] add_one;")
+        diff_vfn = ast_analyzer.diff_sources(v_fn_old, v_fn_changed, file_path="calc.sv")
+        self.assertTrue(diff_vfn["has_changes"])
+        self.assertIn("add_one", {m["symbol"] for m in diff_vfn["modified"]})
+
+
+    def test_multilang_ue5_macros_skipped_and_signature_detected(self) -> None:
+        """回归【22-7】【22-8】：UE5 宏（UCLASS/GENERATED_BODY/UPROPERTY/UFUNCTION）不生成伪符号，且正确检出类与方法签名变更"""
+        import ast_analyzer
+
+        ue_old = (
+            "UCLASS()\n"
+            "class BATTLEBLASTER_API AMyActor : public AActor {\n"
+            "    GENERATED_BODY()\n"
+            "public:\n"
+            "    UPROPERTY(EditAnywhere)\n"
+            "    int32 BaseDamage = 10;\n"
+            "\n"
+            "    UFUNCTION(BlueprintCallable, Category=\"Combat\")\n"
+            "    void Fire(int power);\n"
+            "};\n"
+        )
+        syms = ast_analyzer.extract_cpp_symbols(ue_old)
+        names = [s["name"] for s in syms]
+        self.assertEqual(names, ["AMyActor", "AMyActor::Fire"])
+
+        sym_map = {s["name"]: s for s in syms}
+        self.assertEqual(sym_map["AMyActor"]["start_line"], 2)
+        self.assertEqual(sym_map["AMyActor"]["end_line"], 10)
+        self.assertEqual(sym_map["AMyActor::Fire"]["start_line"], 9)
+        self.assertEqual(sym_map["AMyActor::Fire"]["end_line"], 9)
+
+        ue_changed = ue_old.replace("void Fire(int power);", "void Fire(int power, bool bCrit);")
+        diff_ue = ast_analyzer.diff_sources(ue_old, ue_changed, file_path="MyActor.h")
+        self.assertTrue(diff_ue["has_changes"])
+        self.assertEqual([m["symbol"] for m in diff_ue["modified"]], ["AMyActor::Fire"])
+
+
 if __name__ == "__main__":
     unittest.main()
