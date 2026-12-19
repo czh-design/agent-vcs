@@ -203,267 +203,877 @@ def _normalize_commit_row(row: dict[str, Any], repo_root: Path, include_diff: bo
 
 HTML_TEMPLATE = r"""__MARKER__
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>__TITLE__</title>
 <style>
-  :root {
-    --bg: #0d1117; --surface: #161b22; --surface2: #1f2630; --border: #30363d;
-    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
-    --green: #3fb950; --green-bg: rgba(46, 160, 67, 0.16);
-    --red: #f85149; --red-bg: rgba(248, 81, 73, 0.16);
-    --yellow: #d29922; --purple: #a371f7;
+  :root, [data-theme="light"] {
+    --canvas-default: #ffffff;
+    --canvas-subtle: #f6f8fa;
+    --canvas-inset: #f6f8fa;
+    --border-default: #d0d7de;
+    --border-muted: #d8dee4;
+    --fg-default: #1f2328;
+    --fg-muted: #656d76;
+    --fg-subtle: #6e7781;
+    --accent-fg: #0969da;
+    --accent-subtle: #ddf4ff;
+    --accent-border: rgba(9, 105, 218, 0.4);
+    --success-fg: #1a7f37;
+    --success-subtle: #dafbe1;
+    --success-ln-bg: #ccffd8;
+    --success-border: rgba(26, 127, 55, 0.38);
+    --danger-fg: #cf222e;
+    --danger-subtle: #ffebe9;
+    --danger-ln-bg: #ffd7d5;
+    --danger-border: rgba(207, 34, 46, 0.38);
+    --attention-fg: #9a6700;
+    --attention-subtle: #fff8c5;
+    --attention-border: rgba(154, 103, 0, 0.38);
+    --done-fg: #8250df;
+    --done-subtle: #fbefff;
+    --done-border: rgba(130, 80, 223, 0.35);
+    --neutral-subtle: rgba(175, 184, 193, 0.2);
+    --btn-bg: #f6f8fa;
+    --btn-hover: #f3f4f6;
+    --btn-active: #ebecf0;
+    --tab-underline: #fd8c73;
+    --hunk-bg: #ddf4ff;
+    --hunk-fg: #0969da;
+    --shadow-highlight: rgba(9, 105, 218, 0.25);
   }
+  [data-theme="dark"] {
+    --canvas-default: #0d1117;
+    --canvas-subtle: #161b22;
+    --canvas-inset: #010409;
+    --border-default: #30363d;
+    --border-muted: #21262d;
+    --fg-default: #e6edf3;
+    --fg-muted: #848d97;
+    --fg-subtle: #6e7681;
+    --accent-fg: #58a6ff;
+    --accent-subtle: rgba(56, 139, 253, 0.15);
+    --accent-border: rgba(88, 166, 255, 0.4);
+    --success-fg: #3fb950;
+    --success-subtle: rgba(46, 160, 67, 0.15);
+    --success-ln-bg: rgba(46, 160, 67, 0.24);
+    --success-border: rgba(63, 185, 80, 0.4);
+    --danger-fg: #f85149;
+    --danger-subtle: rgba(248, 81, 73, 0.15);
+    --danger-ln-bg: rgba(248, 81, 73, 0.24);
+    --danger-border: rgba(248, 81, 73, 0.4);
+    --attention-fg: #d29922;
+    --attention-subtle: rgba(187, 128, 9, 0.15);
+    --attention-border: rgba(210, 153, 34, 0.4);
+    --done-fg: #a371f7;
+    --done-subtle: rgba(163, 113, 247, 0.15);
+    --done-border: rgba(163, 113, 247, 0.4);
+    --neutral-subtle: rgba(110, 118, 129, 0.22);
+    --btn-bg: #21262d;
+    --btn-hover: #30363d;
+    --btn-active: #282e33;
+    --tab-underline: #f78166;
+    --hunk-bg: rgba(56, 139, 253, 0.14);
+    --hunk-fg: #79c0ff;
+    --shadow-highlight: rgba(88, 166, 255, 0.35);
+  }
+
   * { box-sizing: border-box; }
   body {
-    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    background: var(--bg); color: var(--text); line-height: 1.55;
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--fg-default);
+    background: var(--canvas-default);
   }
-  header {
-    position: sticky; top: 0; z-index: 20;
-    background: rgba(13, 17, 23, 0.94); backdrop-filter: blur(8px);
-    border-bottom: 1px solid var(--border); padding: 12px 24px;
-    display: flex; flex-direction: column; gap: 10px;
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   }
-  .header-top {
-    display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+  .octicon {
+    display: inline-block;
+    vertical-align: text-bottom;
+    fill: currentColor;
+    flex-shrink: 0;
   }
-  .brand { display: flex; align-items: baseline; gap: 10px; }
-  .brand h1 { margin: 0; font-size: 18px; color: var(--text); }
-  .brand .meta { font-size: 12px; color: var(--muted); }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  input[type="search"], button {
-    background: var(--surface); color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 6px 10px; font-size: 13px;
+
+  /* GitHub 风格顶部导航区 */
+  .gh-header {
+    background: var(--canvas-subtle);
+    border-bottom: 1px solid var(--border-default);
   }
-  input[type="search"] { min-width: 210px; }
-  input[type="search"]:focus { outline: none; border-color: var(--accent); }
-  button { cursor: pointer; transition: border-color .15s, background .15s; }
-  button:hover { border-color: var(--accent); background: var(--surface2); }
-  label.toggle {
-    display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
-    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
-    padding: 5px 10px; cursor: pointer; user-select: none;
+  .gh-header-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 16px 24px 0;
   }
-  .agent-pills {
-    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  .repo-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
   }
-  .agent-pills .pill-label { font-size: 12px; color: var(--muted); margin-right: 4px; }
-  .pill {
-    font-size: 12px; padding: 4px 11px; border-radius: 999px;
-    background: var(--surface); color: var(--muted); border: 1px solid var(--border);
-    cursor: pointer; transition: all .15s;
+  .repo-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 18px;
+    line-height: 1.25;
   }
-  .pill:hover { color: var(--text); border-color: var(--purple); }
-  .pill.active {
-    background: rgba(163, 113, 247, 0.2); color: #d2a8ff; border-color: var(--purple); font-weight: 600;
+  .repo-title .owner { color: var(--fg-muted); font-weight: 400; }
+  .repo-title .sep { color: var(--fg-muted); }
+  .repo-title .repo-name { color: var(--fg-default); font-weight: 600; }
+  .label-outline {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    padding: 0 7px;
+    border-radius: 2em;
+    border: 1px solid var(--border-default);
+    color: var(--fg-muted);
+    background: var(--canvas-default);
   }
-  main { max-width: 1200px; margin: 20px auto 64px; padding: 0 20px; }
-  .stats-bar {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 12px; margin-bottom: 18px;
+  .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
-  .stat-card {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px;
+  .gh-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--fg-default);
+    background: var(--btn-bg);
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color .12s ease, border-color .12s ease;
   }
-  .stat-card .k { font-size: 12px; color: var(--muted); }
-  .stat-card .v { font-size: 22px; font-weight: 700; margin-top: 2px; }
-  .view-tabs {
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px;
+  .gh-btn:hover { background: var(--btn-hover); }
+  .gh-btn:active { background: var(--btn-active); }
+  .gh-btn-group {
+    display: inline-flex;
   }
-  .view-tab {
-    font-size: 13px; padding: 6px 14px; border-radius: 8px;
-    background: var(--surface); color: var(--muted); border: 1px solid var(--border);
-    cursor: pointer; transition: all .15s;
+  .gh-btn-group .gh-btn { border-radius: 0; margin-left: -1px; }
+  .gh-btn-group .gh-btn:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .gh-btn-group .gh-btn:last-child { border-radius: 0 6px 6px 0; }
+
+  /* Underline Tabs */
+  .underline-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: -1px;
   }
-  .view-tab:hover { color: var(--text); border-color: var(--accent); }
-  .view-tab.active {
-    background: rgba(88, 166, 255, 0.16); color: var(--accent); border-color: var(--accent); font-weight: 600;
+  .nav-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px 10px;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--fg-default);
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 6px 6px 0 0;
+    cursor: pointer;
   }
-  .panel {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
-    padding: 16px; margin-bottom: 18px; overflow-x: auto;
+  .nav-tab:hover { background: var(--neutral-subtle); }
+  .nav-tab.active {
+    font-weight: 600;
+    border-bottom-color: var(--tab-underline);
   }
-  .panel.hidden { display: none; }
-  .panel-head {
-    display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
-    gap: 10px; margin-bottom: 10px;
+  .counter {
+    display: inline-block;
+    min-width: 20px;
+    padding: 0 6px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    text-align: center;
+    color: var(--fg-default);
+    background: var(--neutral-subtle);
+    border-radius: 2em;
   }
-  .panel-title-wrap h2 { margin: 0; font-size: 15px; color: var(--accent); }
-  .panel-subtitle { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
-  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); align-items: center; }
+
+  /* 两栏主体布局（仿 GitHub 仓库页：左主内容 + 右 About 边栏） */
+  .layout {
+    max-width: 1280px;
+    margin: 24px auto 64px;
+    padding: 0 24px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 288px;
+    gap: 24px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { order: -1; }
+  }
+
+  /* 主列工具栏 */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .toolbar-left, .toolbar-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .branch-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg-default);
+    background: var(--btn-bg);
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+  }
+  .search-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .search-wrap .octicon {
+    position: absolute;
+    left: 9px;
+    color: var(--fg-muted);
+    pointer-events: none;
+  }
+  .search-input {
+    height: 30px;
+    width: 240px;
+    padding: 0 10px 0 30px;
+    font-size: 13px;
+    color: var(--fg-default);
+    background: var(--canvas-default);
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+  }
+  .search-input:focus {
+    outline: none;
+    border-color: var(--accent-fg);
+    box-shadow: inset 0 0 0 1px var(--accent-fg);
+  }
+  .check-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    color: var(--fg-default);
+    background: var(--canvas-default);
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .check-toggle:hover { background: var(--canvas-subtle); }
+
+  /* GitHub 经典 Box 容器 */
+  .gh-box {
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--canvas-default);
+    margin-bottom: 16px;
+    overflow: hidden;
+  }
+  .gh-box.hidden { display: none; }
+  .gh-box-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    background: var(--canvas-subtle);
+    border-bottom: 1px solid var(--border-default);
+  }
+  .gh-box-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fg-default);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .gh-box-sub {
+    font-size: 12px;
+    color: var(--fg-muted);
+    margin: 2px 0 0;
+  }
+  .gh-box-body {
+    padding: 14px 16px;
+    overflow-x: auto;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 12px;
+    color: var(--fg-muted);
+    align-items: center;
+  }
   .legend-item { display: inline-flex; align-items: center; gap: 6px; }
-  .legend-line { width: 20px; height: 0; border-top: 2px solid var(--accent); display: inline-block; }
-  .legend-line.fix { border-top: 2px dashed var(--green); }
-  .legend-line.alt { border-top: 2px dashed var(--yellow); }
-  .panel-note { margin-top: 8px; font-size: 12px; color: var(--muted); }
-  .task-group {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
-    margin-bottom: 16px; overflow: hidden;
+  .legend-line { width: 18px; height: 0; border-top: 2px solid var(--fg-muted); display: inline-block; }
+  .legend-line.fix { border-top: 2px dashed var(--success-fg); }
+  .legend-line.alt { border-top: 2px dashed var(--attention-fg); }
+  .panel-note {
+    padding: 8px 16px;
+    font-size: 12px;
+    color: var(--fg-muted);
+    border-top: 1px solid var(--border-muted);
+    background: var(--canvas-subtle);
   }
+  .panel-note:empty { display: none; }
+
+  /* 任务聚合框 & 紧凑提交行 */
   .task-group > summary {
-    list-style: none; cursor: pointer; padding: 14px 18px;
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-    background: var(--surface2); font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+    padding: 10px 16px;
+    background: var(--canvas-subtle);
+    border-bottom: 1px solid var(--border-default);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-weight: 600;
+    user-select: none;
   }
+  .task-group:not([open]) > summary { border-bottom: none; }
   .task-group > summary::-webkit-details-marker { display: none; }
+  .task-group > summary:hover { background: var(--btn-hover); }
+  .task-title-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
   .task-dot {
-    width: 10px; height: 10px; border-radius: 999px; display: inline-block; margin-right: 6px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
   }
-  .task-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .commit-list { display: flex; flex-direction: column; }
   .commit-card {
-    border: 1px solid var(--border); border-radius: 8px; background: var(--bg); overflow: hidden;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-muted);
+    background: var(--canvas-default);
+    transition: background-color .15s ease, box-shadow .2s ease;
   }
-  .commit-card.discarded { opacity: 0.65; border-style: dashed; }
-  .commit-card.highlight { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(88,166,255,.32); }
-  .commit-head {
-    padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-    justify-content: space-between; border-bottom: 1px solid var(--border);
+  .commit-card:last-child { border-bottom: none; }
+  .commit-card.discarded { opacity: 0.66; }
+  .commit-card.highlight {
+    background: var(--accent-subtle);
+    box-shadow: inset 3px 0 0 var(--accent-fg);
   }
-  .commit-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .sha {
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px;
-    background: var(--surface2); padding: 2px 7px; border-radius: 5px; color: var(--accent);
+  .commit-row-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
   }
-  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
-  .badge.merged { background: var(--green-bg); color: var(--green); }
-  .badge.candidate { background: rgba(210,153,34,.18); color: var(--yellow); }
-  .badge.discarded { background: var(--red-bg); color: var(--red); }
-  .badge.agent { background: rgba(163,113,247,.16); color: var(--purple); }
-  .badge.rel { background: rgba(88,166,255,.14); color: var(--accent); cursor: pointer; }
-  .commit-msg { padding: 10px 14px 6px; white-space: pre-wrap; font-size: 14px; }
-  .files-row { padding: 0 14px 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .commit-msg {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fg-default);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .sha-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--accent-fg);
+    background: var(--canvas-subtle);
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .commit-meta {
+    margin-top: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--fg-muted);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 7px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 18px;
+    border-radius: 2em;
+    border: 1px solid transparent;
+  }
+  .badge.merged { color: var(--success-fg); background: var(--success-subtle); border-color: var(--success-border); }
+  .badge.candidate { color: var(--attention-fg); background: var(--attention-subtle); border-color: var(--attention-border); }
+  .badge.discarded { color: var(--danger-fg); background: var(--danger-subtle); border-color: var(--danger-border); }
+  .badge.agent { color: var(--done-fg); background: var(--done-subtle); border-color: var(--done-border); }
+  .badge.rel {
+    color: var(--accent-fg);
+    background: var(--accent-subtle);
+    border-color: var(--accent-border);
+    cursor: pointer;
+  }
+  .badge.rel:hover { text-decoration: underline; }
+
+  .files-row {
+    margin-top: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .file-chip {
-    font-family: ui-monospace, Consolas, monospace; font-size: 12px;
-    background: var(--surface); border: 1px solid var(--border); padding: 1px 7px; border-radius: 4px; color: var(--muted);
+    font-size: 12px;
+    color: var(--fg-muted);
+    background: var(--canvas-subtle);
+    border: 1px solid var(--border-muted);
+    border-radius: 6px;
+    padding: 1px 7px;
   }
-  .diff-details { border-top: 1px solid var(--border); }
+
+  /* GitHub PR Files Changed 风格 Diff */
+  .diff-details {
+    margin-top: 10px;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    overflow: hidden;
+  }
   .diff-details > summary {
-    cursor: pointer; padding: 9px 14px; font-size: 12px; color: var(--muted); user-select: none;
+    cursor: pointer;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--fg-muted);
+    background: var(--canvas-subtle);
+    user-select: none;
   }
-  .diff-details > summary:hover { color: var(--text); }
+  .diff-details > summary:hover { color: var(--fg-default); }
   .diff-files-wrap {
-    padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px;
-    border-top: 1px solid var(--border); background: #0a0e14;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-top: 1px solid var(--border-default);
+    background: var(--canvas-inset);
   }
   .diff-file {
-    border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--bg);
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--canvas-default);
   }
   .diff-file > summary {
-    list-style: none; cursor: pointer; padding: 7px 12px; background: var(--surface);
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    font-family: ui-monospace, Consolas, monospace; font-size: 12px; user-select: none;
+    list-style: none;
+    cursor: pointer;
+    padding: 7px 12px;
+    background: var(--canvas-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    user-select: none;
   }
   .diff-file > summary::-webkit-details-marker { display: none; }
-  .diff-file > summary:hover { background: var(--surface2); }
-  .diff-file-title { display: flex; align-items: center; gap: 8px; color: var(--text); }
-  .diff-file-counts { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-  .cnt-add { color: var(--green); }
-  .cnt-del { color: var(--red); }
-  .diff-table {
-    width: 100%; border-collapse: collapse; table-layout: fixed;
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px;
-    border-top: 1px solid var(--border);
+  .diff-file > summary:hover { background: var(--btn-hover); }
+  .diff-file-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--fg-default);
+    font-weight: 600;
   }
-  .diff-table td { padding: 1px 8px; vertical-align: top; }
+  .diff-file-counts {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+  }
+  .cnt-add { color: var(--success-fg); }
+  .cnt-del { color: var(--danger-fg); }
+  .diff-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 12px;
+    line-height: 20px;
+    border-top: 1px solid var(--border-default);
+  }
+  .diff-table td { padding: 0 8px; vertical-align: top; }
   .diff-table td.ln {
-    width: 44px; text-align: right; color: #6e7681; user-select: none;
-    border-right: 1px solid rgba(48,54,61,.6); background: rgba(22,27,34,.55);
+    width: 46px;
+    text-align: right;
+    color: var(--fg-subtle);
+    user-select: none;
+    border-right: 1px solid var(--border-muted);
+    background: var(--canvas-subtle);
   }
   .diff-table td.sign {
-    width: 22px; text-align: center; user-select: none; font-weight: 700;
+    width: 22px;
+    text-align: center;
+    user-select: none;
+    font-weight: 600;
   }
-  .diff-table td.code { white-space: pre-wrap; word-break: break-all; }
-  .diff-table tr.add { background: var(--green-bg); color: #aff5b4; }
-  .diff-table tr.add td.sign { color: var(--green); }
-  .diff-table tr.del { background: var(--red-bg); color: #ffdcd7; }
-  .diff-table tr.del td.sign { color: var(--red); }
-  .diff-table tr.hunk { background: rgba(88,166,255,.12); color: var(--accent); }
+  .diff-table td.code {
+    white-space: pre-wrap;
+    word-break: break-all;
+    color: var(--fg-default);
+  }
+  .diff-table tr.add { background: var(--success-subtle); }
+  .diff-table tr.add td.ln { background: var(--success-ln-bg); color: var(--success-fg); }
+  .diff-table tr.add td.sign { color: var(--success-fg); }
+  .diff-table tr.del { background: var(--danger-subtle); }
+  .diff-table tr.del td.ln { background: var(--danger-ln-bg); color: var(--danger-fg); }
+  .diff-table tr.del td.sign { color: var(--danger-fg); }
+  .diff-table tr.hunk { background: var(--hunk-bg); color: var(--hunk-fg); }
   .diff-table tr.hunk td { padding: 4px 10px; font-size: 11px; }
-  .trunc-tip { padding: 8px 12px; font-size: 12px; color: var(--yellow); background: rgba(210,153,34,.1); border-radius: 6px; }
-  .empty { text-align: center; padding: 36px 20px; color: var(--muted); }
-  svg.graph text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", ui-monospace, Consolas, sans-serif; }
+  .trunc-tip {
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--attention-fg);
+    background: var(--attention-subtle);
+    border: 1px solid var(--attention-border);
+    border-radius: 6px;
+  }
+  .empty { text-align: center; padding: 32px 16px; color: var(--fg-muted); }
+
+  /* 右侧 About 风格边栏（无厚重外框，细线分区） */
+  .sidebar-section {
+    padding-bottom: 18px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--border-muted);
+  }
+  .sidebar-section:last-child { border-bottom: none; margin-bottom: 0; }
+  .sidebar-title {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fg-default);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .about-desc {
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .stat-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .stat-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .stat-list .k {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .stat-list strong { color: var(--fg-default); font-weight: 600; }
+
+  .agent-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .agent-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    font-size: 13px;
+    color: var(--fg-default);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .agent-row:hover { background: var(--canvas-subtle); border-color: var(--border-muted); }
+  .agent-row.active {
+    background: var(--accent-subtle);
+    border-color: var(--accent-border);
+    color: var(--accent-fg);
+    font-weight: 600;
+  }
+  .agent-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .avatar-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--neutral-subtle);
+    color: var(--fg-default);
+    flex-shrink: 0;
+  }
+  .file-side-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 280px;
+    overflow-y: auto;
+  }
+  .file-side-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    font-size: 12px;
+    color: var(--fg-muted);
+    background: transparent;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-side-btn:hover { background: var(--canvas-subtle); color: var(--accent-fg); }
+
+  /* SVG 交互 */
+  svg.graph text {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  }
   svg.graph .node { cursor: pointer; transition: opacity .15s; }
-  svg.graph .node:hover rect.card-box { stroke: var(--accent); stroke-width: 2.2; }
+  svg.graph .node:hover rect.card-box { stroke: var(--accent-fg); stroke-width: 2; }
   svg.graph .node.dimmed { opacity: 0.28; }
   svg.graph .node.dimmed:hover { opacity: 0.85; }
 </style>
 </head>
 <body>
-<header>
-  <div class="header-top">
-    <div class="brand">
-      <h1>Agent-VCS 史官审查视图</h1>
-      <span class="meta" id="repoMeta"></span>
+<header class="gh-header">
+  <div class="gh-header-inner">
+    <div class="repo-bar">
+      <div class="repo-title">
+        <svg class="octicon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.714 1.7.75.75 0 1 1-1.072 1.05A2.495 2.495 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.708A2.486 2.486 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.087a.249.249 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z"></path></svg>
+        <span class="owner">agent-vcs</span>
+        <span class="sep">/</span>
+        <span class="repo-name" id="repoName"></span>
+        <span class="label-outline">Review</span>
+      </div>
+      <div class="header-actions">
+        <span class="label-outline mono" id="genTimeMeta"></span>
+        <button id="themeToggleBtn" type="button" class="gh-btn" title="切换浅色/深色主题"></button>
+      </div>
     </div>
-    <div class="controls">
-      <input id="searchBox" type="search" placeholder="搜索任务 / 提交 / 文件..." />
-      <label class="toggle"><input id="showDiscarded" type="checkbox" /> 显示已淘汰方案 (discarded)</label>
-      <button id="expandAllBtn" type="button">全部展开</button>
-      <button id="collapseAllBtn" type="button">全部折叠</button>
-    </div>
+    <nav class="underline-nav" id="viewTabs" aria-label="视图切换">
+      <button type="button" class="nav-tab active" data-mode="both">
+        <svg class="octicon" width="16" height="16" viewBox="0 0 16 16"><path d="M1.75 1h12.5c.966 0 1.75.784 1.75 1.75v10.5A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25V2.75C0 1.784.784 1 1.75 1ZM1.5 2.75v10.5c0 .138.112.25.25.25h5.5v-11h-5.5a.25.25 0 0 0-.25.25Zm7.25 10.75h5.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25h-5.5Z"></path></svg>
+        双视图对照
+        <span class="counter" id="tabTotalCounter">0</span>
+      </button>
+      <button type="button" class="nav-tab" data-mode="physical">
+        <svg class="octicon" width="16" height="16" viewBox="0 0 16 16"><path d="M11.93 8.5a4.002 4.002 0 0 1-7.86 0H.75a.75.75 0 0 1 0-1.5h3.32a4.002 4.002 0 0 1 7.86 0h3.32a.75.75 0 0 1 0 1.5Zm-1.43-.75a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z"></path></svg>
+        物理时间线
+      </button>
+      <button type="button" class="nav-tab" data-mode="logical">
+        <svg class="octicon" width="16" height="16" viewBox="0 0 16 16"><path d="M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.493 2.493 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25Z"></path></svg>
+        逻辑任务泳道
+      </button>
+    </nav>
   </div>
-  <div class="agent-pills" id="agentPills"></div>
 </header>
-<main>
-  <section class="stats-bar" id="statsBar"></section>
 
-  <div class="view-tabs" id="viewTabs">
-    <button type="button" class="view-tab active" data-mode="both">双视图对照（物理 + 逻辑）</button>
-    <button type="button" class="view-tab" data-mode="physical">仅看 Git 物理时间线</button>
-    <button type="button" class="view-tab" data-mode="logical">仅看逻辑任务泳道图</button>
-  </div>
-
-  <section class="panel" id="physicalPanel">
-    <div class="panel-head">
-      <div class="panel-title-wrap">
-        <h2 id="physicalTitle">Git 主分支物理提交时间线（真实时间顺序 · 单一主干）</h2>
-        <p class="panel-subtitle" id="physicalSubtitle"></p>
+<div class="layout">
+  <main class="main-col">
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <span class="branch-pill mono" id="branchBadge"></span>
+        <div class="search-wrap">
+          <svg class="octicon" width="14" height="14" viewBox="0 0 16 16"><path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"></path></svg>
+          <input id="searchBox" class="search-input" type="search" placeholder="筛选任务 / 提交 / 文件..." />
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <label class="check-toggle"><input id="showDiscarded" type="checkbox" /> 显示已淘汰 (discarded)</label>
+        <div class="gh-btn-group">
+          <button id="expandAllBtn" type="button" class="gh-btn">全部展开</button>
+          <button id="collapseAllBtn" type="button" class="gh-btn">全部折叠</button>
+        </div>
       </div>
     </div>
-    <div id="physicalContainer"></div>
-    <div id="physicalNote" class="panel-note"></div>
-  </section>
 
-  <section class="panel" id="logicalPanel">
-    <div class="panel-head">
-      <div class="panel-title-wrap">
-        <h2>逻辑任务演化泳道图（按 Task 业务聚合）</h2>
-        <p class="panel-subtitle">史官数据库按 task_id 提取的逻辑分组（同色标签与上方物理主干一一对应，点击节点跳转到提交卡片）</p>
+    <section class="gh-box" id="physicalPanel">
+      <div class="gh-box-header">
+        <div>
+          <h2 class="gh-box-title" id="physicalTitle">Git 主分支物理提交时间线</h2>
+          <p class="gh-box-sub" id="physicalSubtitle"></p>
+        </div>
       </div>
-      <div class="legend">
-        <span class="legend-item"><span class="legend-line"></span>顺序交付</span>
-        <span class="legend-item"><span class="legend-line fix"></span>修复 (fixes)</span>
-        <span class="legend-item"><span class="legend-line alt"></span>平行备选 (alt)</span>
-      </div>
-    </div>
-    <div id="graphContainer"></div>
-  </section>
+      <div class="gh-box-body" id="physicalContainer"></div>
+      <div id="physicalNote" class="panel-note"></div>
+    </section>
 
-  <section id="tasksContainer"></section>
-</main>
+    <section class="gh-box" id="logicalPanel">
+      <div class="gh-box-header">
+        <div>
+          <h2 class="gh-box-title">逻辑任务演化泳道图</h2>
+          <p class="gh-box-sub">按 task_id 业务聚合，同色标签与物理主干一一对应，点击节点定位到提交详情</p>
+        </div>
+        <div class="legend">
+          <span class="legend-item"><span class="legend-line"></span>顺序交付</span>
+          <span class="legend-item"><span class="legend-line fix"></span>修复 (fixes)</span>
+          <span class="legend-item"><span class="legend-line alt"></span>平行备选 (alt)</span>
+        </div>
+      </div>
+      <div class="gh-box-body" id="graphContainer"></div>
+    </section>
+
+    <section id="tasksContainer"></section>
+  </main>
+
+  <aside class="sidebar">
+    <section class="sidebar-section">
+      <h3 class="sidebar-title">About</h3>
+      <p class="about-desc" id="aboutDesc"></p>
+      <ul class="stat-list" id="statsList"></ul>
+    </section>
+
+    <section class="sidebar-section">
+      <h3 class="sidebar-title">
+        <span>Agents</span>
+        <span class="counter" id="agentCountBadge">0</span>
+      </h3>
+      <div class="agent-list" id="agentPills"></div>
+    </section>
+
+    <section class="sidebar-section">
+      <h3 class="sidebar-title">
+        <span>Changed files</span>
+        <span class="counter" id="fileCountBadge">0</span>
+      </h3>
+      <ul class="file-side-list" id="changedFilesList"></ul>
+    </section>
+  </aside>
+</div>
+
 <script id="review-data" type="application/json">__PAYLOAD__</script>
 <script>
 const DATA = JSON.parse(document.getElementById("review-data").textContent);
 let activeAgent = "";
 let viewMode = "both";
+let currentTheme = "light";
 
-const TASK_PALETTE = [
-  { stroke: "#58a6ff", bg: "rgba(88, 166, 255, 0.14)", text: "#79c0ff" },
-  { stroke: "#f0883e", bg: "rgba(240, 136, 62, 0.14)", text: "#ffa657" },
-  { stroke: "#db61a2", bg: "rgba(219, 97, 162, 0.14)", text: "#ff9bce" },
-  { stroke: "#39c5cf", bg: "rgba(57, 197, 207, 0.14)", text: "#56d4dd" },
-  { stroke: "#a371f7", bg: "rgba(163, 113, 247, 0.14)", text: "#d2a8ff" },
-  { stroke: "#3fb950", bg: "rgba(63, 185, 80, 0.14)", text: "#56d364" },
-];
-const taskColorMap = new Map();
-[...new Set(DATA.commits.map(c => c.task_id))].forEach((tid, idx) => {
-  taskColorMap.set(tid, TASK_PALETTE[idx % TASK_PALETTE.length]);
-});
+const SVG_THEMES = {
+  light: {
+    cardFill: "#ffffff",
+    baseFill: "#f6f8fa",
+    baseStroke: "#afb8c1",
+    edge: "#6e7781",
+    fg: "#1f2328",
+    muted: "#656d76",
+    accent: "#0969da",
+    agent: "#8250df",
+    merged: "#1a7f37",
+    discarded: "#cf222e",
+    candidate: "#9a6700",
+    tasks: [
+      { stroke: "#0969da", bg: "#ddf4ff", text: "#0969da" },
+      { stroke: "#bc4c00", bg: "#fff1e5", text: "#953800" },
+      { stroke: "#bf3989", bg: "#ffeff7", text: "#99286e" },
+      { stroke: "#1b7c83", bg: "#e6f7f8", text: "#145d63" },
+      { stroke: "#8250df", bg: "#fbefff", text: "#6639ba" },
+      { stroke: "#1a7f37", bg: "#dafbe1", text: "#116329" },
+    ],
+  },
+  dark: {
+    cardFill: "#0d1117",
+    baseFill: "#161b22",
+    baseStroke: "#484f58",
+    edge: "#6e7681",
+    fg: "#e6edf3",
+    muted: "#848d97",
+    accent: "#58a6ff",
+    agent: "#d2a8ff",
+    merged: "#3fb950",
+    discarded: "#f85149",
+    candidate: "#d29922",
+    tasks: [
+      { stroke: "#58a6ff", bg: "rgba(56, 139, 253, 0.16)", text: "#79c0ff" },
+      { stroke: "#f0883e", bg: "rgba(240, 136, 62, 0.16)", text: "#ffa657" },
+      { stroke: "#db61a2", bg: "rgba(219, 97, 162, 0.16)", text: "#ff9bce" },
+      { stroke: "#39c5cf", bg: "rgba(57, 197, 207, 0.16)", text: "#56d4dd" },
+      { stroke: "#a371f7", bg: "rgba(163, 113, 247, 0.16)", text: "#d2a8ff" },
+      { stroke: "#3fb950", bg: "rgba(63, 185, 80, 0.16)", text: "#56d364" },
+    ],
+  },
+};
+
+const taskIndexMap = new Map();
+[...new Set(DATA.commits.map(c => c.task_id))].forEach((tid, idx) => taskIndexMap.set(tid, idx));
+
+function getTheme() {
+  return SVG_THEMES[currentTheme] || SVG_THEMES.light;
+}
 function getTaskColor(tid) {
-  return taskColorMap.get(tid) || TASK_PALETTE[0];
+  const palette = getTheme().tasks;
+  const idx = taskIndexMap.get(tid) ?? 0;
+  return palette[idx % palette.length];
 }
 
 function esc(s) {
@@ -481,16 +1091,44 @@ function clip(s, maxLen) {
   return str.length > maxLen ? str.slice(0, maxLen - 1) + "…" : str;
 }
 
+const ICON_BRANCH = `<svg class="octicon" width="14" height="14" viewBox="0 0 16 16"><path d="M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.493 2.493 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25Z"></path></svg>`;
+const ICON_FILE = `<svg class="octicon" width="14" height="14" viewBox="0 0 16 16"><path d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z"></path></svg>`;
+const ICON_SUN = `<svg class="octicon" width="14" height="14" viewBox="0 0 16 16"><path d="M8 12a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-1.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm5.657-8.157a.75.75 0 0 1 0 1.061l-1.061 1.06a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734l1.06-1.06a.75.75 0 0 1 1.06 0Zm-9.193 9.193a.75.75 0 0 1 0 1.06l-1.06 1.061a.75.75 0 1 1-1.061-1.06l1.06-1.061a.75.75 0 0 1 1.061 0ZM8 0a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0V.75A.75.75 0 0 1 8 0ZM3 8a.75.75 0 0 1-.75.75H.75a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 3 8Zm13 0a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 16 8Zm-8 5a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 8 13Zm3.536-1.464a.75.75 0 0 1 1.06 0l1.061 1.06a.75.75 0 0 1-1.06 1.061l-1.061-1.06a.75.75 0 0 1 0-1.061ZM2.343 2.343a.75.75 0 0 1 1.061 0l1.06 1.061a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018l-1.06-1.06a.75.75 0 0 1 0-1.06Z"></path></svg>`;
+const ICON_MOON = `<svg class="octicon" width="14" height="14" viewBox="0 0 16 16"><path d="M9.598 1.591a.749.749 0 0 1 .785-.175 7.001 7.001 0 1 1-8.967 8.967.75.75 0 0 1 .961-.96 5.5 5.5 0 0 0 7.046-7.046.75.75 0 0 1 .175-.786Zm1.616 1.945a7 7 0 0 1-7.678 7.678 5.499 5.499 0 1 0 7.678-7.678Z"></path></svg>`;
+
+function applyTheme(theme) {
+  currentTheme = theme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = currentTheme;
+  const btn = document.getElementById("themeToggleBtn");
+  btn.innerHTML = currentTheme === "light" ? `${ICON_MOON} 深色模式` : `${ICON_SUN} 浅色模式`;
+  try { localStorage.setItem("agent-vcs-review-theme", currentTheme); } catch {}
+}
+
 function initHeader() {
   const branch = DATA.main_branch || "main";
-  document.getElementById("repoMeta").textContent = `${DATA.repo_name} (${branch}) · 生成于 ${DATA.generated_at}`;
-  document.getElementById("physicalTitle").textContent = `Git ${branch} 主分支物理提交时间线（真实时间顺序 · 单一主干）`;
-  document.getElementById("physicalSubtitle").textContent = `Git 物理层仅有一条 ${branch} 主分支，所有提交按真实时间顺序线性排队，下方彩色标签标明其所属逻辑任务`;
+  document.getElementById("repoName").textContent = DATA.repo_name;
+  document.getElementById("genTimeMeta").textContent = `生成于 ${DATA.generated_at}`;
+  document.getElementById("branchBadge").innerHTML = `${ICON_BRANCH} ${esc(branch)}`;
+  document.getElementById("physicalTitle").textContent = `Git ${branch} 主分支物理提交时间线`;
+  document.getElementById("physicalSubtitle").textContent = `物理层单一 ${branch} 主干按真实时间线性排列，下方彩色标签标明所属逻辑任务`;
+  document.getElementById("aboutDesc").textContent = `离线单文件史官审查视图 · 仓库 ${DATA.repo_name}（主分支 ${branch}）`;
 
-  document.querySelectorAll("#viewTabs .view-tab").forEach(btn => {
+  let savedTheme = "light";
+  try {
+    const t = localStorage.getItem("agent-vcs-review-theme");
+    if (t === "dark" || t === "light") savedTheme = t;
+  } catch {}
+  applyTheme(savedTheme);
+
+  document.getElementById("themeToggleBtn").addEventListener("click", () => {
+    applyTheme(currentTheme === "light" ? "dark" : "light");
+    renderAll();
+  });
+
+  document.querySelectorAll("#viewTabs .nav-tab").forEach(btn => {
     btn.addEventListener("click", () => {
       viewMode = btn.dataset.mode;
-      document.querySelectorAll("#viewTabs .view-tab").forEach(b => b.classList.toggle("active", b.dataset.mode === viewMode));
+      document.querySelectorAll("#viewTabs .nav-tab").forEach(b => b.classList.toggle("active", b.dataset.mode === viewMode));
       applyViewMode();
     });
   });
@@ -519,41 +1157,75 @@ function getFilteredCommits() {
   return activeAgent ? base.filter(c => c.agent_id === activeAgent) : base;
 }
 
-function renderAgentPills(baseCommits) {
+function renderSidebar(baseCommits, filtered) {
+  const totalTasks = new Set(filtered.map(c => c.task_id)).size;
+  const merged = filtered.filter(c => c.status === "merged").length;
+  const discardedTotal = DATA.commits.filter(c => c.status === "discarded").length;
   const allAgents = [...new Set(DATA.commits.map(c => c.agent_id))].sort();
+
+  document.getElementById("tabTotalCounter").textContent = String(filtered.length);
+  document.getElementById("agentCountBadge").textContent = String(allAgents.length);
+
+  document.getElementById("statsList").innerHTML = `
+    <li><span class="k">可见任务数</span><strong>${totalTasks}</strong></li>
+    <li><span class="k">可见提交数</span><strong>${filtered.length}</strong></li>
+    <li><span class="k">已合并 (merged)</span><strong style="color:var(--success-fg)">${merged}</strong></li>
+    <li><span class="k">淘汰方案 (discarded)</span><strong style="color:var(--danger-fg)">${discardedTotal}</strong></li>
+  `;
+
   const wrap = document.getElementById("agentPills");
-  const pills = [
-    `<span class="pill-label">按 Agent 筛选：</span>`,
-    `<button type="button" class="pill ${activeAgent === "" ? "active" : ""}" data-agent="">全部 (${baseCommits.length})</button>`,
+  const rows = [
+    `<button type="button" class="agent-row ${activeAgent === "" ? "active" : ""}" data-agent="">
+      <span class="agent-left"><span class="avatar-dot">*</span><span>全部 Agent</span></span>
+      <span class="counter">${baseCommits.length}</span>
+    </button>`,
     ...allAgents.map(a => {
       const cnt = baseCommits.filter(c => c.agent_id === a).length;
-      return `<button type="button" class="pill ${activeAgent === a ? "active" : ""}" data-agent="${esc(a)}">@${esc(a)} (${cnt})</button>`;
+      const initial = (a.replace(/^agent[_-]?/i, "")[0] || a[0] || "A").toUpperCase();
+      return `<button type="button" class="agent-row ${activeAgent === a ? "active" : ""}" data-agent="${esc(a)}">
+        <span class="agent-left"><span class="avatar-dot">${esc(initial)}</span><span>@${esc(a)}</span></span>
+        <span class="counter">${cnt}</span>
+      </button>`;
     }),
   ];
-  wrap.innerHTML = pills.join("");
-  wrap.querySelectorAll(".pill").forEach(btn => {
+  wrap.innerHTML = rows.join("");
+  wrap.querySelectorAll(".agent-row").forEach(btn => {
     btn.addEventListener("click", () => {
       activeAgent = btn.dataset.agent;
       renderAll();
     });
   });
-}
 
-function renderStats(filtered) {
-  const totalTasks = new Set(filtered.map(c => c.task_id)).size;
-  const merged = filtered.filter(c => c.status === "merged").length;
-  const discardedTotal = DATA.commits.filter(c => c.status === "discarded").length;
-  const agents = new Set(filtered.map(c => c.agent_id)).size;
-  document.getElementById("statsBar").innerHTML = `
-    <div class="stat-card"><div class="k">可见任务数</div><div class="v">${totalTasks}</div></div>
-    <div class="stat-card"><div class="k">可见提交数</div><div class="v">${filtered.length}</div></div>
-    <div class="stat-card"><div class="k">已合并 (merged)</div><div class="v" style="color:var(--green)">${merged}</div></div>
-    <div class="stat-card"><div class="k">淘汰方案 (discarded)</div><div class="v" style="color:var(--red)">${discardedTotal}</div></div>
-    <div class="stat-card"><div class="k">参与 Agent</div><div class="v" style="color:var(--purple)">${agents}</div></div>
-  `;
+  const fileCounts = new Map();
+  filtered.forEach(c => c.files.forEach(f => fileCounts.set(f, (fileCounts.get(f) || 0) + 1)));
+  const sortedFiles = [...fileCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  document.getElementById("fileCountBadge").textContent = String(sortedFiles.length);
+
+  const filesEl = document.getElementById("changedFilesList");
+  if (!sortedFiles.length) {
+    filesEl.innerHTML = `<li style="font-size:12px;color:var(--fg-muted)">暂无文件记录</li>`;
+  } else {
+    filesEl.innerHTML = sortedFiles.map(([fp, cnt]) => `
+      <li>
+        <button type="button" class="file-side-btn mono" data-file="${esc(fp)}" title="点击按文件筛选：${esc(fp)}">
+          ${ICON_FILE}
+          <span style="overflow:hidden;text-overflow:ellipsis">${esc(fp)}</span>
+          <span style="margin-left:auto;color:var(--fg-subtle)">${cnt}</span>
+        </button>
+      </li>
+    `).join("");
+    filesEl.querySelectorAll(".file-side-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const box = document.getElementById("searchBox");
+        box.value = box.value === btn.dataset.file ? "" : btn.dataset.file;
+        renderAll();
+      });
+    });
+  }
 }
 
 function renderMainTimeline(baseCommits) {
+  const th = getTheme();
   const container = document.getElementById("physicalContainer");
   const noteEl = document.getElementById("physicalNote");
   const visibleMap = new Map(baseCommits.map(c => [c.sha, c]));
@@ -577,8 +1249,8 @@ function renderMainTimeline(baseCommits) {
     return;
   }
 
-  const baseW = 128, nodeW = 166, nodeH = 68, gapX = 34, padX = 18, padY = 18;
-  const tagGap = 20, tagH = 22;
+  const baseW = 126, nodeW = 166, nodeH = 66, gapX = 32, padX = 12, padY = 12;
+  const tagGap = 18, tagH = 22;
   let curX = padX;
   const placed = nodes.map(n => {
     const w = n.isBase ? baseW : nodeW;
@@ -587,15 +1259,15 @@ function renderMainTimeline(baseCommits) {
     return rec;
   });
 
-  const width = Math.max(680, curX + 12);
-  const height = padY + nodeH + tagGap + tagH + 16;
+  const width = Math.max(620, curX + 8);
+  const height = padY + nodeH + tagGap + tagH + 12;
   const edges = [];
 
   for (let i = 1; i < placed.length; i++) {
     const p1 = placed[i - 1], p2 = placed[i];
     const x1 = p1.x + p1.w, y1 = p1.y + nodeH / 2;
     const x2 = p2.x - 4, y2 = p2.y + nodeH / 2;
-    edges.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#6e7681" stroke-width="2" marker-end="url(#arrow-phys)" />`);
+    edges.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${th.edge}" stroke-width="1.6" marker-end="url(#arrow-phys)" />`);
   }
 
   const nodesSvg = placed.map(p => {
@@ -604,42 +1276,42 @@ function renderMainTimeline(baseCommits) {
     if (p.isBase) {
       return `
         <g transform="translate(${p.x},${p.y})">
-          <rect width="${p.w}" height="${nodeH}" rx="8" fill="#161b22" stroke="#484f58" stroke-width="1.5" stroke-dasharray="4,3" />
-          <text x="${p.w / 2}" y="26" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="700">init (${esc(p.item.short_sha)})</text>
-          <text x="${p.w / 2}" y="47" text-anchor="middle" fill="#8b949e" font-size="10.5">${esc(clip(p.item.subject, 16))}</text>
+          <rect width="${p.w}" height="${nodeH}" rx="6" fill="${th.baseFill}" stroke="${th.baseStroke}" stroke-width="1.2" stroke-dasharray="4,3" />
+          <text x="${p.w / 2}" y="25" text-anchor="middle" fill="${th.fg}" font-size="11.5" font-weight="600" font-family="ui-monospace,Consolas,monospace">${esc(p.item.short_sha)}</text>
+          <text x="${p.w / 2}" y="45" text-anchor="middle" fill="${th.muted}" font-size="10.5">${esc(clip(p.item.subject, 16))}</text>
         </g>
-        <line x1="${cx}" y1="${p.y + nodeH}" x2="${cx}" y2="${tagY}" stroke="#484f58" stroke-width="1.2" stroke-dasharray="2,2" />
-        <rect x="${cx - 42}" y="${tagY}" width="84" height="${tagH}" rx="11" fill="rgba(139,148,158,0.12)" stroke="#484f58" stroke-width="1" />
-        <text x="${cx}" y="${tagY + 15}" text-anchor="middle" fill="#8b949e" font-size="10.5">基线提交</text>`;
+        <line x1="${cx}" y1="${p.y + nodeH}" x2="${cx}" y2="${tagY}" stroke="${th.baseStroke}" stroke-width="1" stroke-dasharray="2,2" />
+        <rect x="${cx - 38}" y="${tagY}" width="76" height="${tagH}" rx="11" fill="${th.baseFill}" stroke="${th.baseStroke}" stroke-width="1" />
+        <text x="${cx}" y="${tagY + 14.5}" text-anchor="middle" fill="${th.muted}" font-size="10.5">基线提交</text>`;
     }
 
     const c = p.commit;
     const tc = getTaskColor(c.task_id);
-    const stroke = c.status === "discarded" ? "#f85149" : c.status === "candidate" ? "#d29922" : tc.stroke;
+    const stroke = c.status === "discarded" ? th.discarded : c.status === "candidate" ? th.candidate : tc.stroke;
     const dash = c.status === "discarded" ? 'stroke-dasharray="4,2"' : "";
     const dimmed = activeAgent && c.agent_id !== activeAgent ? "dimmed" : "";
-    const pillW = Math.min(p.w - 8, Math.max(88, c.task_id.length * 8 + 22));
+    const pillW = Math.min(p.w - 8, Math.max(84, c.task_id.length * 7.5 + 22));
 
     return `
       <g class="node ${dimmed}" data-sha="${esc(c.sha)}">
         <g transform="translate(${p.x},${p.y})">
-          <rect class="card-box" width="${p.w}" height="${nodeH}" rx="8" fill="#0d1117" stroke="${stroke}" stroke-width="1.7" ${dash} />
-          <text x="10" y="20" fill="#58a6ff" font-size="11" font-weight="700" font-family="ui-monospace,Consolas,monospace">${esc(c.short_sha)}</text>
-          <text x="${p.w - 10}" y="20" text-anchor="end" fill="#d2a8ff" font-size="10.5" font-weight="600">@${esc(clip(c.agent_id, 11))}</text>
-          <text x="10" y="39" fill="#e6edf3" font-size="11">${esc(clip(c.message, 20))}</text>
-          <text x="10" y="56" fill="#8b949e" font-size="10">${esc(c.files.length ? "📄 " + clip(c.files[0], 16) + (c.files.length > 1 ? " +" + (c.files.length - 1) : "") : "")}</text>
+          <rect class="card-box" width="${p.w}" height="${nodeH}" rx="6" fill="${th.cardFill}" stroke="${stroke}" stroke-width="1.4" ${dash} />
+          <text x="10" y="19" fill="${th.accent}" font-size="11" font-weight="600" font-family="ui-monospace,Consolas,monospace">${esc(c.short_sha)}</text>
+          <text x="${p.w - 10}" y="19" text-anchor="end" fill="${th.agent}" font-size="10.5" font-weight="600">@${esc(clip(c.agent_id, 11))}</text>
+          <text x="10" y="37" fill="${th.fg}" font-size="11">${esc(clip(c.message, 20))}</text>
+          <text x="10" y="54" fill="${th.muted}" font-size="10" font-family="ui-monospace,Consolas,monospace">${esc(c.files.length ? clip(c.files[0], 17) + (c.files.length > 1 ? " +" + (c.files.length - 1) : "") : "")}</text>
         </g>
-        <line x1="${cx}" y1="${p.y + nodeH}" x2="${cx}" y2="${tagY}" stroke="${tc.stroke}" stroke-width="1.4" opacity="0.8" />
-        <rect x="${cx - pillW / 2}" y="${tagY}" width="${pillW}" height="${tagH}" rx="11" fill="${tc.bg}" stroke="${tc.stroke}" stroke-width="1.2" />
-        <text x="${cx}" y="${tagY + 15}" text-anchor="middle" fill="${tc.text}" font-size="10.5" font-weight="600">${esc(clip(c.task_id, 15))}</text>
+        <line x1="${cx}" y1="${p.y + nodeH}" x2="${cx}" y2="${tagY}" stroke="${tc.stroke}" stroke-width="1.2" opacity="0.75" />
+        <rect x="${cx - pillW / 2}" y="${tagY}" width="${pillW}" height="${tagH}" rx="11" fill="${tc.bg}" stroke="${tc.stroke}" stroke-width="1" />
+        <text x="${cx}" y="${tagY + 14.5}" text-anchor="middle" fill="${tc.text}" font-size="10.5" font-weight="600">${esc(clip(c.task_id, 15))}</text>
       </g>`;
   }).join("");
 
   container.innerHTML = `
     <svg class="graph" width="${width}" height="${height}">
       <defs>
-        <marker id="arrow-phys" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#6e7681" />
+        <marker id="arrow-phys" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="${th.edge}" />
         </marker>
       </defs>
       ${edges.join("")}
@@ -656,6 +1328,7 @@ function renderMainTimeline(baseCommits) {
 }
 
 function renderGraph(baseCommits) {
+  const th = getTheme();
   const container = document.getElementById("graphContainer");
   if (!baseCommits.length) {
     container.innerHTML = `<div class="empty" style="padding:16px">暂无可绘制的提交节点</div>`;
@@ -668,13 +1341,13 @@ function renderGraph(baseCommits) {
     groups.get(c.task_id).push(c);
   });
 
-  const taskW = 156, taskH = 66;
-  const nodeW = 216, nodeH = 76;
-  const gapX = 56, gapY = 28, padX = 20, padY = 44;
+  const taskW = 148, taskH = 62;
+  const nodeW = 212, nodeH = 72;
+  const gapX = 50, gapY = 26, padX = 12, padY = 36;
   const pos = new Map();
   const taskNodes = [];
   const edges = [];
-  let maxRight = 680;
+  let maxRight = 620;
   let curY = padY;
 
   for (const [tid, list] of groups.entries()) {
@@ -701,14 +1374,14 @@ function renderGraph(baseCommits) {
       const x = startX + idx * (nodeW + gapX);
       const y = curY;
       pos.set(c.sha, { x, y, c });
-      maxRight = Math.max(maxRight, x + nodeW + 30);
+      maxRight = Math.max(maxRight, x + nodeW + 24);
     });
 
     if (mainList.length > 0) {
       const first = pos.get(mainList[0].sha);
       const x1 = taskX + taskW, y1 = taskY + taskH / 2;
       const x2 = first.x - 4, y2 = first.y + nodeH / 2;
-      edges.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${tc.stroke}" stroke-width="2" marker-end="url(#arrow-main)" />`);
+      edges.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${tc.stroke}" stroke-width="1.6" marker-end="url(#arrow-main)" />`);
     }
 
     for (let i = 1; i < mainList.length; i++) {
@@ -718,8 +1391,8 @@ function renderGraph(baseCommits) {
       const x2 = p2.x - 4, y2 = p2.y + nodeH / 2;
       const mx = (x1 + x2) / 2;
       edges.push(
-        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#6e7681" stroke-width="2" marker-end="url(#arrow-main)" />` +
-        `<text x="${mx}" y="${y1 - 8}" text-anchor="middle" font-size="10" fill="#8b949e">交付</text>`
+        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${th.edge}" stroke-width="1.6" marker-end="url(#arrow-main)" />` +
+        `<text x="${mx}" y="${y1 - 7}" text-anchor="middle" font-size="10" fill="${th.muted}">交付</text>`
       );
     }
 
@@ -731,20 +1404,20 @@ function renderGraph(baseCommits) {
       const subRow = (branchRowUsed.get(target.sha) || 0) + 1;
       branchRowUsed.set(target.sha, subRow);
       maxSubRow = Math.max(maxSubRow, subRow);
-      const x = tp.x + 36;
+      const x = tp.x + 32;
       const y = curY + subRow * (nodeH + gapY);
       pos.set(c.sha, { x, y, c });
-      maxRight = Math.max(maxRight, x + nodeW + 30);
+      maxRight = Math.max(maxRight, x + nodeW + 24);
 
       const sx = tp.x + 18, sy = tp.y + nodeH;
       const ex = x - 4, ey = y + nodeH / 2;
       edges.push(
-        `<path d="M ${sx} ${sy} L ${sx} ${ey} L ${ex} ${ey}" fill="none" stroke="#d29922" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arrow-alt)" />` +
-        `<text x="${sx + 6}" y="${ey - 6}" font-size="10" fill="#d29922">alt</text>`
+        `<path d="M ${sx} ${sy} L ${sx} ${ey} L ${ex} ${ey}" fill="none" stroke="${th.candidate}" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arrow-alt)" />` +
+        `<text x="${sx + 6}" y="${ey - 6}" font-size="10" fill="${th.candidate}">alt</text>`
       );
     });
 
-    curY += (maxSubRow + 1) * (nodeH + gapY) + 14;
+    curY += (maxSubRow + 1) * (nodeH + gapY) + 10;
   }
 
   const findAny = (ref) => {
@@ -757,53 +1430,53 @@ function renderGraph(baseCommits) {
     if (target && target !== p) {
       const x1 = p.x + nodeW / 2, y1 = p.y;
       const x2 = target.x + nodeW / 2, y2 = target.y - 4;
-      const cy = Math.min(y1, y2) - 26;
+      const cy = Math.min(y1, y2) - 24;
       edges.push(
-        `<path d="M ${x1} ${y1} Q ${(x1 + x2) / 2} ${cy} ${x2} ${y2}" fill="none" stroke="#3fb950" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrow-fix)" />` +
-        `<text x="${(x1 + x2) / 2}" y="${cy - 2}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#3fb950">fixes</text>`
+        `<path d="M ${x1} ${y1} Q ${(x1 + x2) / 2} ${cy} ${x2} ${y2}" fill="none" stroke="${th.merged}" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arrow-fix)" />` +
+        `<text x="${(x1 + x2) / 2}" y="${cy - 2}" text-anchor="middle" font-size="10" font-weight="600" fill="${th.merged}">fixes</text>`
       );
     }
   }
 
   const taskSvg = taskNodes.map(t => `
     <g transform="translate(${t.x},${t.y})">
-      <rect width="${taskW}" height="${taskH}" rx="9" fill="${t.tc.bg}" stroke="${t.tc.stroke}" stroke-width="1.8" />
-      <text x="12" y="27" fill="${t.tc.text}" font-size="13" font-weight="700">📌 ${esc(clip(t.tid, 15))}</text>
-      <text x="12" y="48" fill="#8b949e" font-size="11">${t.count} 次协作提交</text>
+      <rect width="${taskW}" height="${taskH}" rx="6" fill="${t.tc.bg}" stroke="${t.tc.stroke}" stroke-width="1.4" />
+      <text x="12" y="25" fill="${t.tc.text}" font-size="12.5" font-weight="600">${esc(clip(t.tid, 16))}</text>
+      <text x="12" y="45" fill="${th.muted}" font-size="11">${t.count} 次协作提交</text>
     </g>
   `).join("");
 
   const nodesSvg = [...pos.values()].map(({ x, y, c }) => {
-    const stroke = c.status === "merged" ? "#3fb950" : c.status === "discarded" ? "#f85149" : "#d29922";
+    const stroke = c.status === "merged" ? th.merged : c.status === "discarded" ? th.discarded : th.candidate;
     const dash = c.status === "discarded" ? 'stroke-dasharray="4,2"' : "";
     const dimmed = activeAgent && c.agent_id !== activeAgent ? "dimmed" : "";
     const fileLabel = c.files.length === 0
       ? "无文件记录"
       : c.files.length === 1
-        ? `📄 ${clip(c.files[0], 22)}`
-        : `📄 ${clip(c.files[0], 16)} +${c.files.length - 1}`;
+        ? clip(c.files[0], 24)
+        : `${clip(c.files[0], 18)} +${c.files.length - 1}`;
     return `
       <g class="node ${dimmed}" data-sha="${esc(c.sha)}" transform="translate(${x},${y})">
-        <rect class="card-box" width="${nodeW}" height="${nodeH}" rx="8" fill="#0d1117" stroke="${stroke}" stroke-width="1.8" ${dash} />
-        <text x="11" y="21" fill="#d2a8ff" font-size="12" font-weight="700">@${esc(clip(c.agent_id, 15))}</text>
-        <text x="${nodeW - 11}" y="21" text-anchor="end" fill="#58a6ff" font-size="11" font-family="ui-monospace,Consolas,monospace">${esc(c.short_sha)}</text>
-        <text x="11" y="42" fill="#e6edf3" font-size="11.5">${esc(fileLabel)}</text>
-        <text x="11" y="61" fill="#8b949e" font-size="11">${esc(clip(c.message, 25))}</text>
+        <rect class="card-box" width="${nodeW}" height="${nodeH}" rx="6" fill="${th.cardFill}" stroke="${stroke}" stroke-width="1.4" ${dash} />
+        <text x="11" y="20" fill="${th.agent}" font-size="11.5" font-weight="600">@${esc(clip(c.agent_id, 15))}</text>
+        <text x="${nodeW - 11}" y="20" text-anchor="end" fill="${th.accent}" font-size="11" font-family="ui-monospace,Consolas,monospace">${esc(c.short_sha)}</text>
+        <text x="11" y="39" fill="${th.fg}" font-size="11" font-family="ui-monospace,Consolas,monospace">${esc(fileLabel)}</text>
+        <text x="11" y="57" fill="${th.muted}" font-size="11">${esc(clip(c.message, 25))}</text>
       </g>`;
   }).join("");
 
-  const height = Math.max(144, curY + 8);
+  const height = Math.max(132, curY + 6);
   container.innerHTML = `
     <svg class="graph" width="${maxRight}" height="${height}">
       <defs>
-        <marker id="arrow-main" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#6e7681" />
+        <marker id="arrow-main" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="${th.edge}" />
         </marker>
-        <marker id="arrow-fix" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950" />
+        <marker id="arrow-fix" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="${th.merged}" />
         </marker>
-        <marker id="arrow-alt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#d29922" />
+        <marker id="arrow-alt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="${th.candidate}" />
         </marker>
       </defs>
       ${edges.join("")}
@@ -845,7 +1518,7 @@ function parsePatchFiles(patch) {
           oldLn = parseInt(m[1], 10);
           newLn = parseInt(m[2], 10);
           const ctx = (m[3] || "").trim();
-          rows.push({ type: "hunk", text: `定位：旧第 ${oldLn} 行 → 新第 ${newLn} 行${ctx ? " · " + ctx : ""}` });
+          rows.push({ type: "hunk", text: `@@ -${oldLn} +${newLn} @@${ctx ? " " + ctx : ""}` });
         }
         continue;
       }
@@ -870,13 +1543,13 @@ function renderDiffFilesHtml(patch) {
   return files.map(f => `
     <details class="diff-file" open>
       <summary>
-        <span class="diff-file-title">📄 ${esc(f.filePath)} <span class="badge candidate" style="font-weight:500">${esc(f.kind)}</span></span>
-        <span class="diff-file-counts">
+        <span class="diff-file-title mono">${ICON_FILE} ${esc(f.filePath)} <span class="label-outline">${esc(f.kind)}</span></span>
+        <span class="diff-file-counts mono">
           <span class="cnt-add">+${f.adds}</span>
           <span class="cnt-del">-${f.dels}</span>
         </span>
       </summary>
-      <table class="diff-table">
+      <table class="diff-table mono">
         <tbody>
           ${f.rows.map(r => r.type === "hunk"
             ? `<tr class="hunk"><td colspan="4">${esc(r.text)}</td></tr>`
@@ -908,7 +1581,7 @@ function jumpToCommit(shaPrefix) {
 function renderTasks(filtered) {
   const container = document.getElementById("tasksContainer");
   if (!filtered.length) {
-    container.innerHTML = `<div class="empty">没有匹配的提交记录（试试切回“全部”或清空搜索词）。</div>`;
+    container.innerHTML = `<div class="gh-box"><div class="empty">没有匹配的提交记录（试试切回“全部 Agent”或清空搜索词）。</div></div>`;
     return;
   }
   const groups = new Map();
@@ -920,33 +1593,36 @@ function renderTasks(filtered) {
   container.innerHTML = [...groups.entries()].map(([tid, list]) => {
     const tc = getTaskColor(tid);
     return `
-      <details class="task-group" open>
+      <details class="gh-box task-group" open>
         <summary>
-          <span><span class="task-dot" style="background:${tc.stroke}"></span>${esc(tid)}</span>
-          <span style="font-size:12px;color:var(--muted)">${list.length} 次提交</span>
+          <span class="task-title-left">
+            <span class="task-dot" style="background:${tc.stroke}"></span>
+            <span>${esc(tid)}</span>
+          </span>
+          <span class="counter">${list.length} commits</span>
         </summary>
-        <div class="task-body">
+        <div class="commit-list">
           ${list.map(c => `
             <article class="commit-card ${esc(c.status)}" data-sha="${esc(c.sha)}">
-              <div class="commit-head">
-                <div class="commit-left">
-                  <span class="sha">${esc(c.short_sha)}</span>
-                  <span class="badge ${esc(c.status)}">${esc(c.status)}</span>
-                  <span class="badge agent">@${esc(c.agent_id)}</span>
-                  ${c.fixes ? `<span class="badge rel" data-jump-sha="${esc(c.fixes)}">fixes ${esc(c.fixes.slice(0,8))}</span>` : ""}
-                  ${c.alternative_to ? `<span class="badge rel" data-jump-sha="${esc(c.alternative_to)}">alt of ${esc(c.alternative_to.slice(0,8))}</span>` : ""}
-                </div>
-                <span style="font-size:12px;color:var(--muted)">${esc(c.time)}</span>
+              <div class="commit-row-top">
+                <div class="commit-msg">${esc(c.message)}</div>
+                <span class="sha-chip mono">${esc(c.short_sha)}</span>
               </div>
-              <div class="commit-msg">${esc(c.message)}</div>
-              <div class="files-row">${c.files.map(f => `<span class="file-chip">${esc(f)}</span>`).join("")}</div>
+              <div class="commit-meta">
+                <span class="badge ${esc(c.status)}">${esc(c.status)}</span>
+                <span class="badge agent">@${esc(c.agent_id)}</span>
+                ${c.fixes ? `<span class="badge rel" data-jump-sha="${esc(c.fixes)}">fixes ${esc(c.fixes.slice(0,8))}</span>` : ""}
+                ${c.alternative_to ? `<span class="badge rel" data-jump-sha="${esc(c.alternative_to)}">alt of ${esc(c.alternative_to.slice(0,8))}</span>` : ""}
+                <span>· ${esc(c.time)}</span>
+              </div>
+              <div class="files-row">${c.files.map(f => `<span class="file-chip mono">${esc(f)}</span>`).join("")}</div>
               ${(c.patch || c.diff_error) ? `
                 <details class="diff-details">
                   <summary>查看代码变更 Diff（${c.files.length} 个文件）</summary>
                   <div class="diff-files-wrap">
                     ${c.diff_error ? `<div class="trunc-tip">${esc(c.diff_error)}</div>` : ""}
                     ${renderDiffFilesHtml(c.patch)}
-                    ${c.truncated ? `<div class="trunc-tip">⚠ Diff 内容较长已截断，完整补丁请在终端运行 git show ${esc(c.short_sha)}</div>` : ""}
+                    ${c.truncated ? `<div class="trunc-tip">Diff 内容较长已截断，完整补丁请在终端运行 git show ${esc(c.short_sha)}</div>` : ""}
                   </div>
                 </details>` : ""}
             </article>
@@ -964,8 +1640,7 @@ function renderTasks(filtered) {
 function renderAll() {
   const base = getBaseCommits();
   const filtered = getFilteredCommits();
-  renderAgentPills(base);
-  renderStats(filtered);
+  renderSidebar(base, filtered);
   renderMainTimeline(base);
   renderGraph(base);
   renderTasks(filtered);
