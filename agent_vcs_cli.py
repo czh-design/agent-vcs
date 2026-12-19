@@ -156,11 +156,14 @@ def _cmd_mcp_config(rest: list[str]) -> int:
         return exc.code if isinstance(exc.code, int) else 0
 
     entry: dict[str, Any]
-    script_path = shutil.which("agent-vcs-mcp") if args.use_script else None
-    if script_path:
-        entry = {"command": script_path, "args": []}
+    if getattr(sys, "frozen", False):
+        entry = {"command": str(Path(sys.executable).resolve()), "args": ["mcp"]}
     else:
-        entry = {"command": sys.executable, "args": ["-m", "mcp_server"]}
+        script_path = shutil.which("agent-vcs-mcp") if args.use_script else None
+        if script_path:
+            entry = {"command": script_path, "args": []}
+        else:
+            entry = {"command": sys.executable, "args": ["-m", "mcp_server"]}
 
     if args.cwd:
         entry["cwd"] = str(Path(args.cwd).resolve())
@@ -201,4 +204,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if getattr(sys, "frozen", False):
+        for _stream in (sys.stdout, sys.stderr):
+            if hasattr(_stream, "reconfigure"):
+                try:
+                    _stream.reconfigure(encoding="utf-8", errors="replace")
+                except Exception:
+                    pass
     sys.exit(main())

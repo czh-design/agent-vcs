@@ -158,6 +158,26 @@ python -m unittest -v
 
 ## 安装与统一命令 (`agent-vcs`)
 
+### 30 秒上手（两种安装方式）
+
+**方式一（推荐，已有 Python ≥ 3.10 与 Git）：一行命令从 GitHub 直装**
+
+```bash
+# 完整版（含 MCP Server，推荐）
+python -m pip install "agent-vcs[mcp] @ git+https://github.com/czh-design/agent-vcs.git@v1.2.0"
+
+# 或使用 uv 隔离安装
+uv tool install "agent-vcs[mcp] @ git+https://github.com/czh-design/agent-vcs.git@v1.2.0"
+```
+
+**方式二（免安装 Python，仅需 Git）：下载 Windows 免安装绿包**
+
+1. 前往本仓库 **Releases** 页面下载 `agent-vcs-v1.2.0-win64.zip` 并解压到固定目录（保留 `_internal/` 同级目录）。
+2. 可选将该目录加入系统 `PATH`，随后运行 `agent-vcs.exe mcp-config` 获取 MCP 配置粘进 AI 客户端即可。
+3. 开发者本地自行构建绿包：`python -m pip install pyinstaller && python build_release.py`。
+
+### 本地开发模式安装
+
 项目提供标准 `pyproject.toml`，支持以可编辑模式安装为全局 CLI（核心功能零第三方依赖）：
 
 ```bash

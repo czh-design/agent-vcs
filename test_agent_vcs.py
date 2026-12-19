@@ -1706,6 +1706,15 @@ class V11FeatureTests(unittest.TestCase):
         self.assertIn("agent-vcs", cfg["mcpServers"])
         self.assertEqual(cfg["mcpServers"]["agent-vcs"]["args"], ["-m", "mcp_server"])
 
+        # 模拟 PyInstaller 冻结态（sys.frozen = True）下的 mcp-config 输出
+        fake_exe = self.repo_dir / "agent-vcs.exe"
+        buf_frozen = io.StringIO()
+        with unittest.mock.patch.object(sys, "frozen", True, create=True),              unittest.mock.patch.object(sys, "executable", str(fake_exe)),              contextlib.redirect_stdout(buf_frozen):
+            self.assertEqual(agent_vcs_cli.main(["mcp-config"]), 0)
+        cfg_frozen = json.loads(buf_frozen.getvalue())
+        self.assertEqual(cfg_frozen["mcpServers"]["agent-vcs"]["args"], ["mcp"])
+        self.assertEqual(Path(cfg_frozen["mcpServers"]["agent-vcs"]["command"]).resolve(), fake_exe.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()
