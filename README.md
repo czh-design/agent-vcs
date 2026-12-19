@@ -158,7 +158,23 @@ python -m unittest -v
 
 ## 安装与统一命令 (`agent-vcs`)
 
-### 30 秒上手（两种安装方式）
+### 30 秒上手（三种安装方式）
+
+**方式零（最省事：直接让你的 AI Agent 自动安装并接入 MCP）**
+
+不同工作台（Antigravity / Codex / Cursor / Claude / Gemini CLI）的 MCP 配置文件路径与格式（JSON / TOML）各不相同，直接把下面这段指令发给你正在用的 AI Agent 即可：
+
+```text
+请帮我在当前环境中安装并接入 agent-vcs（v1.2.0），按以下步骤执行：
+1. 检查是否已安装 `agent-vcs`（运行 `agent-vcs --version`）。若未安装，执行：
+   python -m pip install "agent-vcs[mcp] @ git+https://github.com/czh-design/agent-vcs.git@v1.2.0"
+   （如果当前环境没有 Python，请先提醒我去仓库 Releases 下载 Windows 免安装绿包）。
+2. 运行 `agent-vcs mcp-config` 获取当前环境的 MCP 启动命令和参数。
+3. 将 `agent-vcs` 增量添加到你所在工作台的 MCP 配置文件中（JSON 合并进 mcpServers，TOML 追加 [mcp_servers.agent-vcs]；严禁覆盖已有其他配置）。
+4. 完成后告诉我你改了哪个配置文件路径，以及我是否需要刷新/重启工作台生效。
+```
+
+> 提示：Agent 修改完 MCP 配置后，通常需要在工作台里点一次 **刷新 MCP** 或 **重启窗口** 才会加载新工具；如果工作台支持终端命令，安装完即可直接调用全局 `agent-vcs` CLI。
 
 **方式一（推荐，已有 Python ≥ 3.10 与 Git）：一行命令从 GitHub 直装**
 
