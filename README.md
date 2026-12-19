@@ -155,3 +155,34 @@ python -m unittest -v
 | **其他后缀** | 退化为文件级变更通知 | — | 手动 `watch` |
 
 * 注：C/C++ 与 Verilog 分析器为内存零依赖扫描（不修改源码文件），不执行完整预处理器宏展开；复杂宏生成接口变更建议配合人工或头文件审查。
+
+## 安装与统一命令 (`agent-vcs`)
+
+项目提供标准 `pyproject.toml`，支持以可编辑模式安装为全局 CLI（核心功能零第三方依赖）：
+
+```bash
+# 仅安装核心 CLI（零第三方依赖）
+python -m pip install -e .
+
+# 同时安装 MCP Server 可选依赖
+python -m pip install -e ".[mcp]"
+```
+
+安装完成后，可在任意 Git 仓库目录下直接使用统一命令 `agent-vcs`：
+
+```bash
+agent-vcs --help
+agent-vcs status
+agent-vcs spawn agent_A src/weapon.cpp --task TASK-01
+agent-vcs finish agent_A "feat: tune fire rate"
+agent-vcs review-html -o REVIEW.html
+agent-vcs inspect src/weapon.cpp
+```
+
+### MCP 客户端一键配置模板
+
+运行以下命令即可生成适配当前 Python 环境的 JSON 配置片段，直接粘贴到 Claude Desktop / Cursor / Gemini CLI 等支持 MCP 的客户端：
+
+```bash
+agent-vcs mcp-config
+```

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-vcs"
+version = "1.2.0"
+description = "Multi-agent Git collaboration, file locking, multi-language interface change notifications, and interactive review views"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = [
+    "mcp>=1.0.0",
+]
+
+[project.scripts]
+agent-vcs = "agent_vcs_cli:main"
+agent-vcs-mcp = "mcp_server:main"
+
+[tool.setuptools]
+py-modules = [
+    "agent_vcs_cli",
+    "ast_analyzer",
+    "history_manager",
+    "inbox_manager",
+    "lock_manager",
+    "mcp_server",
+    "review_html",
+    "workspace_manager",
+]

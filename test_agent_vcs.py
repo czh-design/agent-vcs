@@ -1646,5 +1646,66 @@ class V11FeatureTests(unittest.TestCase):
         self.assertEqual([m["symbol"] for m in diff_ue["modified"]], ["AMyActor::Fire"])
 
 
+    def test_packaging_pyproject_and_unified_cli(self) -> None:
+        """验证 pyproject.toml 元数据、模块完整性以及 agent-vcs 统一 CLI 分发与 MCP 配置生成"""
+        import json
+        import tomllib
+        import agent_vcs_cli
+        import review_html
+
+        project_root = Path(__file__).resolve().parent
+        pyproject_path = project_root / "pyproject.toml"
+        self.assertTrue(pyproject_path.is_file(), "缺少 pyproject.toml")
+
+        meta = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+        self.assertEqual(meta["project"]["name"], "agent-vcs")
+        self.assertEqual(meta["project"]["scripts"]["agent-vcs"], "agent_vcs_cli:main")
+        self.assertEqual(meta["project"]["scripts"]["agent-vcs-mcp"], "mcp_server:main")
+        for mod in meta["tool"]["setuptools"]["py-modules"]:
+            self.assertTrue((project_root / f"{mod}.py").is_file(), f"缺少声明模块 {mod}.py")
+
+        # --help 与 --version
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = agent_vcs_cli.main(["--help"])
+        self.assertEqual(rc, 0)
+        for token in ("spawn", "status", "watch", "view", "review-html", "inspect", "mcp-config"):
+            self.assertIn(token, buf.getvalue())
+
+        buf_ver = io.StringIO()
+        with contextlib.redirect_stdout(buf_ver):
+            self.assertEqual(agent_vcs_cli.main(["--version"]), 0)
+        self.assertIn("agent-vcs", buf_ver.getvalue())
+
+        # 未知命令返回非零
+        buf_err = io.StringIO()
+        with contextlib.redirect_stderr(buf_err):
+            self.assertEqual(agent_vcs_cli.main(["not-a-real-cmd"]), 2)
+
+        # 透传 status / inspect / review-html / mcp-config
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(agent_vcs_cli.main(["status"]), 0)
+
+        sample_cpp = self.repo_dir / "demo_cli.hpp"
+        sample_cpp.write_text("int Calc(int a);\n", encoding="utf-8")
+        buf_ins = io.StringIO()
+        with contextlib.redirect_stdout(buf_ins):
+            self.assertEqual(agent_vcs_cli.main(["inspect", str(sample_cpp)]), 0)
+        self.assertIn("Calc", buf_ins.getvalue())
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(agent_vcs_cli.main(["review-html", "-o", "cli_review.html"]), 0)
+        out_html = self.repo_dir / "cli_review.html"
+        self.assertTrue(out_html.is_file())
+        self.assertIn(review_html.HTML_MARKER, out_html.read_text(encoding="utf-8"))
+
+        buf_cfg = io.StringIO()
+        with contextlib.redirect_stdout(buf_cfg):
+            self.assertEqual(agent_vcs_cli.main(["mcp-config"]), 0)
+        cfg = json.loads(buf_cfg.getvalue())
+        self.assertIn("agent-vcs", cfg["mcpServers"])
+        self.assertEqual(cfg["mcpServers"]["agent-vcs"]["args"], ["-m", "mcp_server"])
+
+
 if __name__ == "__main__":
     unittest.main()

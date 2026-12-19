@@ -526,5 +526,10 @@ def vcs_mark_commit(commit_sha: str, status: str) -> str:
     return _capture_call(history_manager.mark_status, commit_sha, status)
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """启动 Agent-VCS MCP 服务（供 agent-vcs-mcp 与 agent-vcs mcp 入口调用）"""
     mcp.run()
+
+
+if __name__ == "__main__":
+    main()
